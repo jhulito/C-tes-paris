@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Ça mijote !</title>
-<meta name="claude:search" content="Jeu mobile de machine à sous pour s'amuser, avec des pièces fictives et sans argent réel. Les symboles des lignes gagnantes remplissent quatre marmites en verre de potions fluo ; quand l'une est pleine, le chef ferme le couvercle et elle lance des tours gratuits avec son propre bonus. Décor illustré : cuisine lumineuse rendue en 3D, chef Armand en veste blanche et toque. Slot game, casual game, jeu de cuisine.">
+<meta name="claude:search" content="Jeu mobile de machine à sous pour s'amuser, avec des pièces fictives et sans argent réel. Les symboles des lignes gagnantes remplissent quatre marmites en verre de potions fluo ; quand l'une est pleine, le chef ferme le couvercle et un second jeu commence, avec des têtes du chef à faire tomber sur une grille vide. Décor illustré : verrière sur les toits de Paris rendue en 3D, chef Armand en veste blanche et toque. Slot game, casual game, jeu de cuisine.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#a9d0cc">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,8 +19,8 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulat
 button:focus-visible{outline:3px solid var(--red);outline-offset:2px}
 button:disabled{opacity:.45;cursor:default}
 h1,h2,h3,.num{font-family:"Lilita One",Nunito,sans-serif;font-weight:400;line-height:1.05;margin:0}
-#room{position:fixed;inset:0 0 42%;background:url(img/room.webp) 50% 45%/cover}
-#glow{position:fixed;inset:0 0 42%;background:linear-gradient(#ffb44acc,#ff5a2ab3);opacity:0;transition:opacity .8s}.hot #glow{opacity:1}
+#room{position:fixed;inset:0 0 42%;background:url(img/paris.webp) 50% 100%/cover}
+
 #floor{position:fixed;inset:58% 0 0;background:url(img/marble.webp) center/cover;box-shadow:0 -6px 24px #0003}
 #app{position:relative;height:100%;max-width:600px;margin:auto;display:flex;flex-direction:column;padding:max(8px,env(safe-area-inset-top)) 12px max(10px,env(safe-area-inset-bottom))}
 header{display:flex;align-items:center;gap:6px;z-index:4;height:44px;flex:none}
@@ -47,8 +47,7 @@ header h1 span{flex:1}header h1 span:first-child{text-align:right}
 .bub i{position:absolute;bottom:22%;width:5%;height:5%;border-radius:50%;background:#fffc;animation:up 1.9s infinite ease-in}@keyframes up{to{transform:translateY(calc(var(--h)*-1px)) scale(1.5);opacity:0}}
 .pot.near .im{animation:shake .28s infinite alternate}@keyframes shake{from{transform:rotate(-1.3deg)}to{transform:rotate(1.3deg)}}
 .lid{opacity:0;transform:translateY(-46%);transition:.35s}.shut .lid{opacity:1;transform:none}
-.on .lid{animation:rattle .22s infinite alternate}@keyframes rattle{from{transform:rotate(-1.5deg)}to{transform:translateY(-3px) rotate(1.5deg)}}
-.hot .pot:not(.on){opacity:.55}
+
 .tag{display:block;position:relative;z-index:2;background:var(--cream);box-shadow:inset 0 0 0 2px var(--c),0 3px 8px #0003;border-radius:10px;padding:3px 2px 6px;font-size:13px;line-height:1.25}
 .tag i{display:block;height:8px;border-radius:9px;background:#dfe3ea;margin:2px 8px 0;overflow:hidden}.tag b{display:block;height:100%;background:var(--c);border-radius:9px;transition:width .4s}
 #oven{position:relative;align-self:center;background:linear-gradient(#fff,#eef1f5 30%,#c9d0da);border-radius:16px 16px 24px 24px;padding:7px 12px 13px;box-shadow:inset 0 0 0 3px var(--brass),inset 0 0 0 5px #fff6da,0 10px 24px #0b183855;z-index:2}
@@ -62,11 +61,8 @@ header h1 span{flex:1}header h1 span:first-child{text-align:right}
 .c>.tall{position:absolute;left:0;top:0;width:100%;height:calc(var(--cell)*3);object-fit:cover;z-index:2}
 .c.hit{background:radial-gradient(#fffbe6,#ffd24a);box-shadow:inset 0 0 0 3px #fff}.c.hit>img:not(.tall){animation:pop .45s infinite alternate ease-in-out}.dim .c:not(.hit)>img:not(.tall){opacity:.3}
 @keyframes pop{to{transform:scale(1.13) rotate(-3deg)}}
-#lines,#jars{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
+#lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
 #lines polyline{fill:none;stroke-linejoin:round;stroke-linecap:round}
-#jars{display:grid;grid-template:repeat(3,1fr)/repeat(5,1fr);grid-auto-flow:column;gap:0 3px}
-.jar{position:relative;display:grid;place-items:center;animation:drop .4s cubic-bezier(.3,1.6,.6,1)}.jar img{position:absolute;inset:1%;width:98%;height:98%;object-fit:contain}
-.jar span{position:relative;font:400 clamp(13px,3.9vw,19px)/1 "Lilita One",sans-serif;color:#4a2a00;text-shadow:0 1px 0 #fff3b8}@keyframes drop{from{transform:translateY(-60px) scale(1.4);opacity:0}}
 #msg{align-self:center;z-index:2;margin-top:12px;min-height:34px;padding:4px 16px;border-radius:99px;background:var(--cream);box-shadow:0 3px 10px #0b183833;text-align:center;display:grid;place-items:center;max-width:100%;line-height:1.25}
 #ctl{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:10px;align-items:center;margin-top:8px;z-index:2}.col{display:grid;gap:8px}
 .box{background:linear-gradient(#1c3a80,#0d1c42);color:#fff;border-radius:14px;padding:5px 4px;text-align:center;font-size:13px;line-height:1.3;height:52px;box-shadow:inset 0 0 0 2px var(--brass)}.box .num{font-size:clamp(17px,5vw,25px);color:#ffd35a;display:block}
@@ -83,6 +79,23 @@ dialog .go{height:52px;border-radius:14px;background:linear-gradient(#ef4a40,#c0
 #dN{font-size:clamp(38px,12vw,60px)}#dF{display:grid;gap:8px;text-align:left}#dF div{background:#e6ecf6;border-radius:12px;padding:8px 12px;font-size:15px;line-height:1.35}
 .pay{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;text-align:left}.pay div{display:flex;gap:8px;align-items:center;background:#e6ecf6;border-radius:12px;padding:6px 8px;font-size:14px;line-height:1.3}.pay img{width:42px;height:42px;flex:none;object-fit:contain}
 #rules h3{text-align:left;margin:16px 0 4px;font-size:20px}#rules p{text-align:left;font-size:15px}
+#bonus{position:fixed;inset:0;z-index:10;background:#120d38 url(img/nuit.webp) 50% 0/auto 74% no-repeat;color:#fff;animation:rise .6s ease-out}#bonus[hidden]{display:none}@keyframes rise{from{clip-path:circle(0 at 50% 45%)}to{clip-path:circle(120% at 50% 45%)}}
+#bonus::before{content:"";position:absolute;inset:30% 0 0;background:linear-gradient(transparent,#120d38 58%)}
+#bin{position:relative;height:100%;max-width:560px;margin:auto;display:flex;flex-direction:column;align-items:center;gap:8px;padding:max(10px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))}
+#pot{position:relative;z-index:2;background:#0d0a2ce6;box-shadow:inset 0 0 0 2px var(--brass),0 6px 20px #0008;border-radius:18px;padding:6px 26px 8px;text-align:center;min-width:210px}#pot b{display:block;font:400 clamp(32px,10vw,46px)/1 "Lilita One",sans-serif;color:#ffd35a}
+#chips{position:relative;z-index:2;display:flex;flex-wrap:wrap;justify-content:center;gap:6px}#chips span{background:var(--k);border-radius:99px;padding:3px 12px;font-size:14px;box-shadow:0 2px 6px #0006}
+#bchef{position:relative;flex:1 1 0;width:100%}#bchef img{position:absolute;left:50%;top:0;height:min(150%,520px);transform:translateX(-50%)}.two #bchef img{display:none}
+.bg{position:relative;--bc:min(calc((100vw - 62px)/5),12.5dvh,92px);background:linear-gradient(#5a1220,#2c0712);border-radius:18px;padding:8px;box-shadow:0 0 0 3px var(--brass),0 0 0 5px #fff1b8,0 12px 30px #000a}.two .bg{--bc:min(calc((100vw - 62px)/5),8.600dvh,78px);padding:6px}
+.bcs{display:grid;grid-template:repeat(3,var(--bc))/repeat(5,var(--bc));grid-auto-flow:column;gap:3px}
+.bc{position:relative;border-radius:10px;overflow:hidden;background:#ffffff14}.bc>.pl{position:absolute;inset:7%;width:86%;height:86%;opacity:.38}
+.bc.done{box-shadow:inset 0 0 0 3px #fff,0 0 18px #ffd35a;z-index:2}
+.roll{position:absolute;inset:0;background:linear-gradient(#fff0,#fff5,#fff0) 0 0/100% 60%,url(img/face.webp) center 0/90% auto repeat-y;filter:blur(1.500px);opacity:.55;animation:roll .26s linear infinite}@keyframes roll{to{background-position:0 200%,center calc(var(--bc)*1.35)}}
+.tok{position:absolute;inset:3%;border-radius:50%;background:radial-gradient(circle at 40% 25%,#fff,var(--k) 62%);box-shadow:inset 0 0 0 3px #ffd35a,inset 0 0 0 5px #8a5a10,0 3px 8px #0008}.tok img{position:absolute;inset:5%;width:90%;height:90%;object-fit:cover;border-radius:50%}.tok.m img{left:10%;top:2%;width:80%;height:80%}
+.tok b{position:absolute;left:-2%;right:-2%;bottom:3%;font:400 calc(var(--bc)*.25)/1.15 "Lilita One",sans-serif;text-align:center;color:#fff;background:#2a0610;border-radius:7px;box-shadow:0 0 0 1.500px #ffd35a}.tok b small{display:block;font-size:.72em;color:#ffd35a;line-height:1}
+.pips{display:flex;align-items:center;justify-content:center;gap:7px;margin-top:6px;font-size:14px}.pips i{width:16px;height:16px;border-radius:50%;background:#0006;box-shadow:inset 0 0 0 2px #ffffff55}.pips i.y{background:radial-gradient(circle at 35% 30%,#fff,#ffc531 45%,#d98a10);box-shadow:0 0 10px #ffc531}.pips em{font-style:normal;margin-left:6px;color:#ffd35a}
+#bctl{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:12px;align-items:center;width:100%;color:var(--ink)}#bmsg{color:#fff;text-align:center;font-size:14px;line-height:1.3}
+#bgo{position:relative;width:clamp(76px,23vw,108px);aspect-ratio:1;border-radius:50%;background:none;padding:0;color:#fff;font:400 clamp(17px,4.900vw,23px)/1 "Lilita One",sans-serif;text-shadow:0 2px 3px #6b0a08}#bgo img{position:absolute;inset:0;width:100%;height:100%}#bgo span{position:relative}
+@media(max-height:680px){#pot{padding:3px 20px 5px}#pot b{font-size:28px}#chips span{font-size:13px;padding:1px 9px}#bin{gap:5px}.two .bg{--bc:min(calc((100vw - 62px)/5),7.200dvh)}.pips{margin-top:3px}#bgo{width:66px}}
 #load{position:fixed;inset:0;z-index:50;background:#13295c;color:#fff;display:grid;place-content:center;gap:14px;text-align:center;transition:opacity .4s}#load i{display:block;width:220px;height:10px;border-radius:9px;background:#fff3;overflow:hidden}#load b{display:block;height:100%;width:0;background:#ffd35a}#load.ok{opacity:0;pointer-events:none}
 @media(min-width:560px){.pot{--w:min(142%,18dvh)}#pot0 .im,#pot3 .im{margin-bottom:3dvh}.bet{grid-template-columns:44px minmax(0,1fr) 44px}}
 @media(max-height:680px){.pot{--w:min(142%,17dvh)}#pot0 .im,#pot3 .im{margin-bottom:3dvh}footer{display:none}#msg{margin-top:8px}#ctl{margin-top:6px}#spin{width:84px}}
@@ -92,7 +105,7 @@ dialog .go{height:52px;border-radius:14px;background:linear-gradient(#ef4a40,#c0
 <body>
 <div id="load"><h1>Ça mijote !</h1><span>Le chef allume les feux</span><i><b></b></i></div>
 
-<div id="room"></div><div id="glow"></div><div id="floor"></div>
+<div id="room"></div><div id="floor"></div>
 <div id="app">
 <header>
   <button class="ic" id="bRules" aria-label="Règles et gains"><svg viewBox="0 0 24 24" fill="none" stroke="#13244d" stroke-width="3" stroke-linecap="round"><path d="M5 6h14M5 12h14M5 18h9"/></svg></button>
@@ -111,12 +124,16 @@ dialog .go{height:52px;border-radius:14px;background:linear-gradient(#ef4a40,#c0
 </div>
 <footer>Pièces fictives, sans valeur. Aucun argent réel.</footer>
 </div>
+<section id="bonus" hidden aria-label="Jeu bonus"><div id="bin"><div id="pot">Cagnotte<b id="bpot">0</b></div><div id="chips"></div><div id="bchef" aria-hidden="true"><img src="img/chef.webp" alt=""></div><div id="bgrids" style="display:grid;gap:12px"></div>
+<div id="bctl"><button class="pill" id="bRun" aria-pressed="true">Auto</button><button id="bgo"><img src="img/knob.webp" alt=""><span>Lancer</span></button><div id="bmsg" role="status" aria-live="polite"></div></div></div></section>
 <div id="fx" aria-hidden="true"><canvas id="cv"></canvas></div>
 <dialog id="dlg"><h2 id="dT"></h2><p id="dP"></p><div class="num" id="dN"></div><div id="dF"></div><button class="go" id="dB"></button></dialog>
 <dialog id="rules"><h2>Règles et gains</h2><p>Alignez au moins 3 symboles identiques depuis la gauche, sur l'une des 20 lignes. Gains pour 3, 4 et 5 symboles, à votre mise actuelle :</p><div class="pay" id="pay"></div>
 <h3>Chef Armand</h3><p>Le chef est joker : il remplace tous les symboles. Parfois, il débarque en version géante et recouvre un rouleau entier.</p>
-<h3>Les quatre marmites</h3><p>Chaque symbole d'une ligne gagnante verse une dose de potion dans la marmite de sa couleur. Quand une marmite est pleine, le chef ferme le couvercle : 6 tours gratuits démarrent avec son bonus. Toute autre marmite remplie à 80 % ou plus est servie avec elle, et leurs bonus se cumulent.</p><div class="pay" id="rec" style="grid-template-columns:minmax(0,1fr)"></div>
-<p>Les tours gratuits se jouent à la mise moyenne utilisée pour remplir les marmites.</p>
+<h3>Les quatre marmites</h3><p>Chaque symbole d'une ligne gagnante verse une dose de potion dans la marmite de sa couleur. Quand une marmite est pleine, le chef ferme le couvercle et le grand service commence. Toute autre marmite remplie à 80 % ou plus est servie avec elle, et leurs effets s'additionnent.</p><div class="pay" id="rec" style="grid-template-columns:minmax(0,1fr)"></div>
+<h3>Le grand service</h3><p>La grille est vide et vous avez 3 coups. Chaque tête du chef qui tombe reste en place avec son montant, et vos coups repartent au maximum. Le premier coup fait toujours tomber au moins trois têtes.</p>
+<p>Une colonne de 3 ou une rangée de 5 têtes est une ligne complétée : ses montants vont dans la cagnotte et ses cases se libèrent. Quand il ne reste plus de coup, les têtes encore sur la grille sont comptées aussi.</p>
+<p>De rares têtes valent un jackpot : Mini 10×, Midi 25×, Maxi 100×, Méga 500× la mise. Le grand service se joue à la mise moyenne utilisée pour remplir les marmites.</p>
 <h3>Pour jouer tranquille</h3><p>Le jeu est tiré au hasard et rend en moyenne environ 95 % des pièces misées : sur la durée, on en perd un peu. À sec, le chef vous en redonne gratuitement. Les pièces ne s'achètent pas et ne s'échangent pas.</p><button class="go" id="rB">Retour en cuisine</button></dialog>
 
 <script id="engine">
@@ -124,15 +141,18 @@ dialog .go{height:52px;border-radius:14px;background:linear-gradient(#ef4a40,#c0
 globalThis.Engine=(()=>{
   const PAY={wild:[50,200,1000],crown:[40,120,500],heart:[30,90,350],shoe:[20,60,220],bolt:[20,60,200],clover:[12,35,120],dice:[10,30,100],star:[10,25,90],spade:[8,20,75]};
   const W={wild:3,crown:8,heart:9,shoe:11,bolt:12,clover:14,dice:15,star:16,spade:17};
-  const POTS=[{id:'violet',name:'Mirage',syms:['spade','crown'],goal:46,bonus:'1 joker Chef Armand en plus à chaque tour.'},
-    {id:'vert',name:'Acide',syms:['clover','shoe'],goal:29,bonus:'Le multiplicateur gagne +1 après chaque tour gagnant, jusqu\'à ×4.'},
-    {id:'rouge',name:'Fusion',syms:['dice','heart'],goal:35,bonus:'Les rouleaux 1 et 2 sont identiques.'},
-    {id:'bleu',name:'Givre',syms:['star','bolt'],goal:41,bonus:'Des pièces d\'or tombent, restent collées et paient toutes à la fin.'}];
+  const POTS=[{id:'violet',name:'Double',syms:['spade','crown'],goal:50,bonus:'Deux grilles en même temps, chacune avec ses propres coups.'},
+    {id:'vert',name:'Rab',syms:['clover','shoe'],goal:32,bonus:'4 coups au lieu de 3.'},
+    {id:'rouge',name:'Poivre',syms:['dice','heart'],goal:38,bonus:'Des moulins à poivre ajoutent leur montant à toutes les têtes de leur grille, puis deviennent une tête.'},
+    {id:'bleu',name:'Crescendo',syms:['star','bolt'],goal:45,bonus:'Chaque ligne complétée paie plus que la précédente : ×2, puis ×3, jusqu\'à ×5.'}];
   const LINES=['11111','00000','22222','01210','21012','00122','22100','10001','12221','01110','21112','10121','12101','01010','21212','11011','11211','02020','20202','02220'].map(s=>[...s].map(Number));
-  const GIANT=.012,FREE=6,NEAR=.8,JAR=.034,JARS=[[1,50],[2,26],[3,13],[5,7],[10,3],[25,.8],[100,.15],[500,.02]],JACK={10:'Mini',25:'Midi',100:'Maxi',500:'Méga'};
+  const GIANT=.012,NEAR=.8,HEAD=.05,MILL=.2;
+  /* montants des têtes, en fois la mise, avec leur poids */
+  const HEADS=[[.2,30],[.4,25],[.6,16],[1,13],[2,8],[5,3],[10,1],[25,.25],[100,.04],[500,.005]],MILLS=[[.2,50],[.4,30],[1,12],[2,3]],JACK={10:'Mini',25:'Midi',100:'Maxi',500:'Méga'};
+  const RUNS=[0,1,2,3,4].map(c=>[c*3,c*3+1,c*3+2]).concat([0,1,2].map(r=>[0,1,2,3,4].map(c=>c*3+r))),r1=x=>Math.round(x*10)/10;
   const draw=e=>{let x=Math.random()*e.reduce((a,b)=>a+b[1],0);for(const[k,w]of e)if((x-=w)<0)return k;return e[0][0]};
   const bag=Object.entries(W),sym=()=>draw(bag);
-  const fresh=()=>({bal:5000,bet:100,pots:POTS.map(()=>({n:0,heat:0})),free:0,freeBet:0,freeWin:0,fx:[0,0,0,0],mult:1,jars:Array(15).fill(0),snd:true,fast:false});
+  const fresh=()=>({bal:5000,bet:100,pots:POTS.map(()=>({n:0,heat:0})),bonus:null,snd:true,fast:false});
   function score(g,bet){
     const wins=[];
     LINES.forEach((l,i)=>{
@@ -143,32 +163,48 @@ globalThis.Engine=(()=>{
     });
     return wins;
   }
-  /* joue un tour complet et met l'état S à jour */
+  /* un tour des rouleaux ; met l'état S à jour */
   function round(S){
-    const free=S.free>0,bet=free?S.freeBet:S.bet,fx=free?S.fx:[0,0,0,0],out={free,bet,fills:[],launch:null,newJars:[],jarPay:0,end:false,mult:1};
-    if(!free)S.bal-=bet;
+    const bet=S.bet,out={bet,fills:[],launch:null};S.bal-=bet;
     const g=Array.from({length:5},()=>Array.from({length:3},()=>({s:sym()})));
-    if(fx[2])g[1]=g[0].map(x=>({...x,melt:true})),g[0].forEach(x=>x.melt=true);
-    if(fx[0]){const at=new Set;while(at.size<1)at.add(Math.random()*15|0);at.forEach(i=>g[i/3|0][i%3]={s:'wild',add:true})}
-    if(!free&&Math.random()<GIANT){const c=1+(Math.random()*3|0);g[c]=g[c].map((_,r)=>({s:'wild',giant:true,top:!r}));out.giant=c}
+    if(Math.random()<GIANT){const c=1+(Math.random()*3|0);g[c]=g[c].map((_,r)=>({s:'wild',giant:true,top:!r}));out.giant=c}
     out.grid=g;out.wins=score(g,bet);out.total=out.wins.reduce((a,w)=>a+w.amount,0);
-    if(fx[1]){out.mult=S.mult;out.total*=S.mult;if(out.total)S.mult=Math.min(4,S.mult+1)}
-    if(fx[3])S.jars.forEach((v,i)=>{if(!v&&Math.random()<JAR){S.jars[i]=draw(JARS);out.newJars.push(i)}});
-    if(free){
-      S.freeWin+=out.total;
-      if(!--S.free){out.end=true;out.jarPay=S.jars.reduce((a,b)=>a+b,0)*bet;S.freeWin+=out.jarPay;out.freeWin=S.freeWin;out.jarList=S.jars;S.jars=Array(15).fill(0);S.freeWin=0;S.mult=1}
-    }else{
-      const seen=new Set;
-      out.wins.forEach(w=>LINES[w.line].slice(0,w.n).forEach((r,c)=>{const p=POTS.findIndex(p=>p.syms.includes(g[c][r].s)),k=c*3+r;if(p>=0&&!seen.has(k)){seen.add(k);out.fills.push({c,r,p});const q=S.pots[p];if(q.n<POTS[p].goal){q.n++;q.heat+=bet}}}));
-      if(S.pots.some((q,i)=>q.n>=POTS[i].goal)){
-        out.launch=S.pots.map((q,i)=>q.n>=POTS[i].goal*NEAR?1:0);let n=0,h=0;
-        out.launch.forEach((o,i)=>{if(o){n+=S.pots[i].n;h+=S.pots[i].heat;S.pots[i]={n:0,heat:0}}});
-        S.fx=out.launch;S.free=FREE;S.freeBet=Math.max(20,Math.round(h/n/20)*20);S.freeWin=0;S.mult=1;S.jars=Array(15).fill(0);
-      }
+    const seen=new Set;
+    out.wins.forEach(w=>LINES[w.line].slice(0,w.n).forEach((r,c)=>{const p=POTS.findIndex(p=>p.syms.includes(g[c][r].s)),k=c*3+r;if(p>=0&&!seen.has(k)){seen.add(k);out.fills.push({c,r,p});const q=S.pots[p];if(q.n<POTS[p].goal){q.n++;q.heat+=bet}}}));
+    if(S.pots.some((q,i)=>q.n>=POTS[i].goal)){
+      const fx=S.pots.map((q,i)=>q.n>=POTS[i].goal*NEAR?1:0);let n=0,h=0;
+      fx.forEach((o,i)=>{if(o){n+=S.pots[i].n;h+=S.pots[i].heat;S.pots[i]={n:0,heat:0}}});out.launch=fx;
+      S.bonus=open(fx,Math.max(20,Math.round(h/n/20)*20));
     }
-    S.bal+=out.total+out.jarPay;return out;
+    S.bal+=out.total;return out;
   }
-  return{PAY,POTS,LINES,FREE,NEAR,JACK,sym,fresh,round};
+  /* jeu bonus : fx = [double grille, 4 coups, poivre, crescendo] */
+  const open=(fx,bet)=>({fx,bet,max:fx[1]?4:3,total:0,n:0,grids:Array.from({length:fx[0]?2:1},()=>({cells:Array(15).fill(null),left:fx[1]?4:3,mult:fx[3]?2:1}))});
+  function step(S){
+    const B=S.bonus,ev={grids:[],end:false};
+    B.grids.forEach(G=>{
+      const e={drops:[],mills:[],clears:[],rest:0,idle:!G.left};ev.grids.push(e);if(!G.left)return;
+      const land=(i,must)=>{const mill=!!B.fx[2]&&(must||Math.random()<MILL),v=draw(mill?MILLS:HEADS);G.cells[i]={v,j:mill?null:JACK[v]||null};e.drops.push({i,v,j:G.cells[i].j,mill})};
+      G.cells.forEach((x,i)=>{if(!x&&Math.random()<HEAD)land(i)});
+      while(!B.n&&e.drops.length<3){const i=Math.random()*15|0;if(!G.cells[i])land(i)}
+      /* la marmite Poivre garantit au moins un moulin par grille, au 2e coup au plus tard */
+      if(B.fx[2]&&B.n===1&&!G.milled&&!e.drops.some(d=>d.mill)){const free=G.cells.flatMap((x,i)=>x?[]:[i]);land(free[Math.random()*free.length|0],true)}
+      if(e.drops.some(d=>d.mill))G.milled=true;
+      e.drops.filter(d=>d.mill).forEach(d=>{G.cells.forEach((x,i)=>{if(x&&i!==d.i)x.v=r1(x.v+d.v)});e.mills.push({i:d.i,v:d.v})});
+      const used=new Set;
+      RUNS.filter(q=>q.every(i=>G.cells[i])).forEach(q=>{
+        let sum=0;q.forEach(i=>{if(!used.has(i)){used.add(i);sum+=G.cells[i].v}});sum=r1(sum*G.mult);
+        e.clears.push({cells:q,sum,mult:G.mult});B.total=r1(B.total+sum);if(B.fx[3])G.mult=Math.min(5,G.mult+1);
+      });
+      used.forEach(i=>G.cells[i]=null);
+      G.left=e.drops.length?B.max:G.left-1;
+      if(!G.left){e.rest=r1(G.cells.reduce((a,x)=>a+(x?x.v:0),0));B.total=r1(B.total+e.rest)}
+    });
+    B.n++;
+    if(B.grids.every(G=>!G.left)){ev.end=true;ev.win=Math.round(B.total*B.bet);S.bal+=ev.win;S.bonus=null}
+    return ev;
+  }
+  return{PAY,POTS,LINES,NEAR,JACK,sym,fresh,round,step,open};
 })();
 </script>
 <script>
@@ -181,6 +217,7 @@ const S=E.fresh();
 try{Object.assign(S,JSON.parse(localStorage.getItem(KEY))||{})}catch{}
 if(window.claude?.hot?.data?.pots)Object.assign(S,window.claude.hot.data);
 window.claude?.hot?.snapshot?.(()=>S);
+for(const k of['free','freeBet','freeWin','fx','mult','jars'])delete S[k];if(S.bonus&&!S.bonus.grids)S.bonus=null;
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}};
 /* V est ce que l'écran montre ; S est déjà réglé dès le lancer */
 let V=copy(S),busy=false,auto=0,anims=[],grid=Array.from({length:5},()=>Array.from({length:3},()=>({s:E.sym()})));
@@ -197,12 +234,12 @@ setInterval(()=>{
   if(!ac||!S.snd||document.hidden||ac.state!=='running'){next=0;return}
   if(next<ac.currentTime)next=ac.currentTime+.05;
   while(next<ac.currentTime+.4){
-    const c=CH[(beat/3|0)%8],t=next-ac.currentTime,b=beat%3,q=V.free?.27:.37;
-    if(!b)tone(hz(c[0]),t,.3,'triangle',.07);else c.slice(1).forEach(n=>tone(hz(n),t,.1,'triangle',.018));
-    if(Math.random()<(b?.55:.85))tone(hz(c[1+Math.random()*3|0]+12),t,q*1.3,'square',.012);
+    const c=CH[(beat/3|0)%8],t=next-ac.currentTime,b=beat%3,up=S.bonus?3:0,q=S.bonus?.24:.37;
+    if(!b)tone(hz(c[0]+up),t,.3,'triangle',.07);else c.slice(1).forEach(n=>tone(hz(n+up),t,.1,'triangle',.018));
+    if(Math.random()<(b?.55:.85))tone(hz(c[1+Math.random()*3|0]+12+up),t,q*1.3,'square',.012);
     beat++;next+=q}
 },120);
-const snd={clang:()=>{tone(1250,0,.5,'square',.05,900);tone(1870,0,.7,'sine',.09);tone(140,0,.2,'triangle',.2,60)},stop:i=>tone(170+i*20,0,.08,'square',.05,95),plop:i=>tone(520+i*50,0,.16,'sine',.12,190),win:()=>[523,659,784].forEach((f,i)=>tone(f,i*.08,.2)),
+const snd={head:c=>{tone(330+c*60,0,.18,'triangle',.14,660+c*80)},ding:n=>tone(880+n*110,0,.25,'sine',.09),pepper:()=>{for(let i=0;i<8;i++)tone(1400+Math.random()*900,i*.06,.05,'square',.03)},clang:()=>{tone(1250,0,.5,'square',.05,900);tone(1870,0,.7,'sine',.09);tone(140,0,.2,'triangle',.2,60)},stop:i=>tone(170+i*20,0,.08,'square',.05,95),plop:i=>tone(520+i*50,0,.16,'sine',.12,190),win:()=>[523,659,784].forEach((f,i)=>tone(f,i*.08,.2)),
   big:()=>[392,523,659,784,1047,1319].forEach((f,i)=>tone(f,i*.11,.35)),jar:()=>tone(1500,0,.3,'sine',.1,1900),hold:()=>tone(180,0,1.1,'sawtooth',.04,560),boil:()=>{tone(80,0,1.2,'sawtooth',.16,30);for(let i=0;i<9;i++)tone(250+Math.random()*500,i*.1,.12,'sine',.08,900)}};
 document.addEventListener('pointerdown',()=>{try{ac??=new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch{}},true);
 document.addEventListener('visibilitychange',()=>{if(ac)document.hidden?ac.suspend():ac.resume()});
@@ -220,7 +257,7 @@ const GOLD=['#ffc531','#ffc531','#ffe9a0','#e8322c'],SOUP=[['#8a1cf0','#d9a0ff']
 
 /* dessin */
 const use=s=>`<img src="img/${s}.webp" alt="">`;
-const cell=x=>x.giant?`<div class="c">${x.top?'<img class="tall" src="img/tall.webp" alt="">':''}</div>`:`<div class="c${x.add?' ad':x.melt?' mel':''}">${use(x.s)}</div>`;
+const cell=x=>x.giant?`<div class="c">${x.top?'<img class="tall" src="img/tall.webp" alt="">':''}</div>`:`<div class="c${''}">${use(x.s)}</div>`;
 const PC=['v','g','r','b'],pic=(i,l)=>`img/pot_${l?PC[i]+l:'n0'}.webp`;
 $('pots').innerHTML=E.POTS.map((p,i)=>`<button class="pot" data-i="${i}" id="pot${i}" style="--c:${SOUP[i][0]}"><span class="im">${i%3?'':'<span class="stand"></span>'}<span class="gl"></span><img class="fire" src="img/fire0.webp" alt=""><img class="fire" src="img/fire1.webp" alt=""><img class="lv" src="${pic(i,0)}" alt=""><span class="bub">${[30,42,55,66].map((x,k)=>`<i style="left:${x}%;animation-delay:${-k*.55}s"></i>`).join('')}</span><img class="lid" src="img/pot_lid.webp" alt=""></span><span class="tag"><span>${p.name}</span><i><b></b></i></span></button>`).join('');
 const lvl=[0,0,0,0];
@@ -228,25 +265,21 @@ function level(i,l){
   if(lvl[i]===l)return;lvl[i]=l;const im=$('pot'+i).querySelector('.im'),old=[...im.querySelectorAll('.lv')],n=old[0].cloneNode();n.src=pic(i,l);n.style.opacity=0;old.at(-1).after(n);n.offsetWidth;n.style.opacity=1;
   setTimeout(()=>old.forEach(o=>o.remove()),380);
 }
-$('win').innerHTML='<div class="reel"><div class="strip"></div></div>'.repeat(5)+'<svg id="lines" viewBox="0 0 500 300" preserveAspectRatio="none"></svg><div id="jars"></div>';
+$('win').innerHTML='<div class="reel"><div class="strip"></div></div>'.repeat(5)+'<svg id="lines" viewBox="0 0 500 300" preserveAspectRatio="none"></svg>';
 const strips=[...document.querySelectorAll('.strip')],cellAt=(c,r)=>strips[c].children[r],say=t=>$('msg').textContent=t;
 const paint=()=>strips.forEach((e,c)=>e.innerHTML=grid[c].map(cell).join(''));
 const mid=e=>{const b=e.getBoundingClientRect();return[b.x+b.width/2,b.y+b.height/2]};
-let jarKey='';
 function ui(){
-  $('bal').textContent=fmt(V.bal);$('bet').textContent=fmt(V.free?V.freeBet:S.bet);
-  document.body.classList.toggle('hot',V.free>0);document.body.classList.toggle('busy',busy);
-  E.POTS.forEach((p,i)=>{const e=$('pot'+i),on=!!(V.free>0&&V.fx[i]),k=on||V.full?.[i]?1:Math.min(1,V.pots[i].n/p.goal);
-    e.classList.toggle('on',on);e.classList.toggle('shut',on||!!V.shut?.[i]);e.classList.toggle('near',!V.free&&k>=E.NEAR);
-    e.querySelector('b').style.width=k*100+'%';level(i,k>0?Math.max(1,Math.round(k*6)):0);e.querySelector('.gl').style.opacity=.75*k;const u=e.querySelector('.bub');u.style.display=k>.12?'':'none';u.style.setProperty('--h',e.offsetWidth*.62*k);
+  $('bal').textContent=fmt(V.bal);$('bet').textContent=fmt(S.bet);document.body.classList.toggle('busy',busy);
+  E.POTS.forEach((p,i)=>{const e=$('pot'+i),k=V.full?.[i]?1:Math.min(1,V.pots[i].n/p.goal);
+    e.classList.toggle('shut',!!V.shut?.[i]);e.classList.toggle('near',k>=E.NEAR);e.querySelector('b').style.width=k*100+'%';
+    level(i,k>0?Math.max(1,Math.round(k*6)):0);e.querySelector('.gl').style.opacity=.75*k;const u=e.querySelector('.bub');u.style.display=k>.12?'':'none';u.style.setProperty('--h',e.offsetWidth*.62*k);
     e.setAttribute('aria-label',`${p.name} : ${Math.round(k*100)} % remplie`)});
-  $('jack').innerHTML=Object.entries(E.JACK).map(([v,n],i)=>`<div style="--k:${['#7fe0ff','#8dff8a','#ff9aa0','#ffd35a'][i]}">${n}<b>${fmt(v*(V.free?V.freeBet:S.bet))}</b></div>`).join('');
-  const key=V.free||V.showJars?V.jars.join()+V.freeBet:'';
-  if(key!==jarKey){jarKey=key;const old=[...$('jars').children].map(d=>d.className);$('jars').innerHTML=key?V.jars.map((v,i)=>v?`<div class="jar" ${old[i]==='jar'?'style="animation:none"':''}>${use('coin')}<span>${E.JACK[v]||fmt(v*V.freeBet)}</span></div>`:'<div></div>').join(''):''}
-  $('spinT').textContent=busy?'Stop':V.free?'Gratuit':'Cuire';
-  $('bM').disabled=busy||V.free||S.bet===BETS[0];$('bP').disabled=busy||V.free||S.bet===BETS.at(-1);
+  $('jack').innerHTML=Object.entries(E.JACK).map(([v,n],i)=>`<div style="--k:${JK[i]}">${n}<b>${fmt(v*S.bet)}</b></div>`).join('');
+  $('spinT').textContent=busy?'Stop':'Cuire';$('bM').disabled=busy||S.bet===BETS[0];$('bP').disabled=busy||S.bet===BETS.at(-1);
   $('bAuto').setAttribute('aria-pressed',auto>0);$('bAuto').textContent=auto?`Arrêter (${auto})`:'Auto ×10';$('bFast').setAttribute('aria-pressed',S.fast);$('waves').style.display=S.snd?'':'none';
 }
+const JK=['#7fe0ff','#8dff8a','#ff9aa0','#ffd35a'];
 function ask(t,p,n,b,list=[]){$('dT').textContent=t;$('dP').textContent=p;$('dN').textContent=n;$('dB').textContent=b;$('dF').innerHTML=list.map(x=>`<div>${x}</div>`).join('');$('dlg').showModal();return new Promise(r=>$('dlg').addEventListener('close',r,{once:true}))}
 $('dB').onclick=()=>$('dlg').close();
 
@@ -288,39 +321,80 @@ async function boilOver(launch){
     await wait(240);
   }
   snd.boil();if(!calm)$('app').animate([0,7,-7,6,-5,3,0].map(d=>({transform:`translate(${d}px,${-d/2}px)`})),{duration:800});
-  V=copy(S);ui();await wait(1000);
-  await ask(on.length>1?'Coup de feu !':'C\'est prêt !',`${E.FREE} tours gratuits à la mise de ${fmt(S.freeBet)}`,on.length>1?`${on.length} potions`:on[0].name,'Servir',on.map(p=>`${p.name}. ${p.bonus}`));
+  await wait(900);
+  await ask(on.length>1?'Coup de feu !':'C\'est prêt !',`Place au grand service, à la mise de ${fmt(S.bonus.bet)}`,on.length>1?`${on.length} marmites`:on[0].name,'Au service',on.map(p=>`${p.name}. ${p.bonus}`));
+  await service();
+}
+/* ---------- jeu bonus : le grand service ---------- */
+let runB=true,goB=null;
+const tok=(x,b,mill)=>{const a=fmt(x.v*b),i=x.j?Object.values(E.JACK).indexOf(x.j):-1,k=mill?'#7a5cff':i>=0?['#0f9fe0','#18a838','#e01f38','#f0a010'][i]:x.v>=5?'#f0a010':x.v>=1?'#8a2be0':'#d8263c';
+  return`<div class="tok${mill?' m':''}" style="--k:${k}"><img src="img/${mill?'mill':'face'}.webp" alt=""><b>${mill?'+'+a:x.j?`${x.j}<small>${a}</small>`:a}</b></div>`};
+async function service(){
+  const B=S.bonus,bet=B.bet,W=copy(B),t=ms=>S.fast?ms*.45:ms;let shown=W.total*bet;
+  $('bonus').hidden=false;$('bonus').classList.toggle('two',!!B.fx[0]);
+  $('chips').innerHTML=E.POTS.map((p,i)=>B.fx[i]?`<span style="--k:${SOUP[i][0]}">${['2 grilles','4 coups','Moulins à poivre','Lignes ×2 à ×5'][i]}</span>`:'').join('');
+  $('bgrids').innerHTML=W.grids.map(()=>`<div class="bg"><div class="bcs">${'<div class="bc"><img class="pl" src="img/plate.webp" alt=""></div>'.repeat(15)}</div><div class="pips"></div></div>`).join('');
+  const G=[...document.querySelectorAll('.bg')],C=G.map(g=>[...g.querySelectorAll('.bc')]),say=x=>$('bmsg').textContent=x;
+  const put=(g,i,mill)=>{const c=C[g][i],x=W.grids[g].cells[i];c.querySelector('.tok')?.remove();if(x)c.insertAdjacentHTML('beforeend',tok(x,bet,mill));return c.querySelector('.tok')};
+  const pips=(g,n,m,roll)=>G[g].querySelector('.pips').innerHTML=Array.from({length:B.max},(_,i)=>`<i class="${i<n?'y':''}"></i>`).join('')+`<span>${n?n+' coup'+(n>1?'s':''):roll?'Dernier coup':'Terminé'}</span>`+(B.fx[3]&&n?`<em>Prochaine ligne ×${m}</em>`:'');
+  const pot=add=>{const from=shown;shown+=add;const t0=performance.now(),d=calm?1:t(600);(function f(n){const k=Math.min(1,(n-t0)/d);$('bpot').textContent=fmt(from+(shown-from)*k);if(k<1)requestAnimationFrame(f)})(t0);if(add&&!calm)$('pot').animate([{transform:'none'},{transform:'scale(1.14)'},{transform:'none'}],{duration:380})};
+  const fly=async(g,idx)=>{const[X,Y]=mid($('bpot'));await Promise.all(idx.map((i,n)=>{const e=C[g][i].querySelector('.tok');if(!e)return;const b=e.getBoundingClientRect(),d=document.createElement('div');d.style.cssText=`width:${b.width}px;height:${b.height}px;--bc:${b.width}px`;d.append(e);$('fx').append(d);
+    return d.animate([{transform:`translate(${b.x}px,${b.y}px)`},{transform:`translate(${b.x}px,${b.y}px) scale(1.2)`,offset:.25},{transform:`translate(${X-b.width/2}px,${Y-b.height/2}px) scale(.25)`,opacity:.8}],{duration:calm?1:t(720),delay:calm?0:t(n*70),fill:'backwards',easing:'ease-in'}).finished.then(()=>{d.remove();snd.ding(n)})}))};
+  W.grids.forEach((q,g)=>{q.cells.forEach((x,i)=>x&&put(g,i));pips(g,q.left,q.mult)});pot(0);say('Faites tomber les têtes du chef !');await wait(700);
+  for(;;){
+    $('bRun').setAttribute('aria-pressed',runB);$('bgo').disabled=false;
+    if(!runB)await new Promise(r=>goB=r);goB=null;$('bgo').disabled=true;
+    const ev=E.step(S);save();say('Ça tourne…');
+    ev.grids.forEach((e,g)=>{if(e.idle)return;const q=W.grids[g];pips(g,q.left-1,q.mult,true);C[g].forEach((c,i)=>{if(!q.cells[i])c.insertAdjacentHTML('beforeend','<div class="roll"></div>')})});
+    await wait(t(520));
+    for(let c=0;c<5;c++){
+      ev.grids.forEach((e,g)=>{if(e.idle)return;for(let i=c*3;i<c*3+3;i++){C[g][i].querySelector('.roll')?.remove();const d=e.drops.find(d=>d.i===i);if(d){W.grids[g].cells[i]={v:d.v,j:d.j};const k=put(g,i,d.mill);snd.head(c);if(!calm)k.animate([{transform:'translateY(-90%) scale(1.3)'},{transform:'translateY(6%) scale(.95)',offset:.7},{transform:'none'}],{duration:320});if(d.j){snd.big();burst(...mid(C[g][i]),GOLD,40,10)}}}});
+      snd.stop(c);await wait(t(120));
+    }
+    for(let g=0;g<ev.grids.length;g++){const e=ev.grids[g],q=W.grids[g];if(e.idle)continue;
+      if(e.drops.length)pips(g,B.max,q.mult);
+      for(const m of e.mills){
+        say('Le poivre épice toutes les têtes !');const k=C[g][m.i].querySelector('.tok');snd.pepper();burst(...mid(k),['#1c1410','#1c1410','#ffc531'],36,8);
+        if(!calm)await k.animate([-18,18,-18,18,0].map(a=>({transform:`rotate(${a}deg) scale(1.12)`})),{duration:t(600)}).finished;
+        q.cells.forEach((x,i)=>{if(x&&i!==m.i&&!e.mills.some(z=>z.i===i&&!z.ok)){x.v=Math.round((x.v+m.v)*10)/10;const n=put(g,i);if(!calm)n.animate([{transform:'none'},{transform:'scale(1.18)'},{transform:'none'}],{duration:300})}else if(x&&i!==m.i){x.v=Math.round((x.v+m.v)*10)/10;put(g,i,true)}});
+        m.ok=true;put(g,m.i);await wait(t(420));
+      }
+      for(const l of e.clears){
+        l.cells.forEach(i=>C[g][i].classList.add('done'));snd.win();say(`Ligne complétée${l.mult>1?' ×'+l.mult:''} : +${fmt(l.sum*bet)}`);await wait(t(480));
+        const own=l.cells.filter(i=>!e.clears.some(o=>o!==l&&!o.ok&&o.cells.includes(i)&&e.clears.indexOf(o)<e.clears.indexOf(l)));
+        const gone=own.filter(i=>q.cells[i]);await fly(g,gone);gone.forEach(i=>q.cells[i]=null);l.ok=true;l.cells.forEach(i=>C[g][i].classList.remove('done'));pot(l.sum*bet);burst(...mid($('bpot')),GOLD,30,8);
+        if(B.fx[3]){q.mult=Math.min(5,q.mult+1);pips(g,B.max,q.mult)}await wait(t(320));
+      }
+      q.left=e.drops.length?B.max:q.left-1;pips(g,q.left,q.mult);
+      if(!q.left){const idx=q.cells.map((x,i)=>x?i:-1).filter(i=>i>=0);if(idx.length){say(`Dernières têtes : +${fmt(e.rest*bet)}`);await wait(t(500));await fly(g,idx);idx.forEach(i=>q.cells[i]=null);pot(e.rest*bet);await wait(t(500))}}
+      else if(!e.drops.length)say(q.left===1?'Dernier coup !':'Aucune tête');
+      else if(!e.clears.length)say('Les coups repartent !');
+    }
+    if(ev.end){await wait(t(500));snd.big();burst(innerWidth/2,innerHeight*.5,GOLD,90,15);await ask('Service terminé','Votre cagnotte','+'+fmt(ev.win),'Encaisser');$('bonus').hidden=true;V=copy(S);smile(2500);return}
+    await wait(t(runB?480:80));
+  }
 }
 async function spin(){
   if(busy){anims.forEach(a=>a.finish());return}
-  if(!S.free&&S.bal<S.bet){auto=0;
+  if(S.bal<S.bet){auto=0;
     if(S.bal<BETS[0]){await ask('Plus une pièce','Le chef Armand vous offre des pièces. C\'est gratuit, sans achat ni attente.','2 000','Merci chef');S.bal+=2000;S.bet=40}
     else{S.bet=BETS.filter(b=>b<=S.bal).at(-1);say('Mise baissée pour coller à vos pièces')}
     V=copy(S);save();ui();return}
-  busy=true;clearWin();const o=E.round(S);save();
-  if(o.free)V.free--;else{V.bal-=o.bet;if(auto)auto--}
-  /* garde le décor chaud pendant le dernier tour gratuit */
-  const last=o.free&&!V.free;if(last)V.free=.5;ui();say(o.free?(last?'Dernier tour gratuit':`Encore ${V.free} tour${V.free>1?'s':''} après celui-ci`)+(o.mult>1?`, gains ×${o.mult}`:''):'Ça chauffe…');
-  await reels(o.grid,!!o.launch);showWins(o.wins);
-  V.bal+=o.total;
-  if(o.newJars.length){V.jars=copy(o.jarList||S.jars);snd.jar()}
-  ui();const k=o.total/o.bet;
+  busy=true;clearWin();const o=E.round(S);save();V.bal-=o.bet;if(auto)auto--;ui();say('Ça chauffe…');
+  await reels(o.grid,!!o.launch);showWins(o.wins);V.bal+=o.total;ui();const k=o.total/o.bet;
   if(o.giant){snd.big();smile(2500)}
-  if(o.total)say(`${o.wins.length>1?o.wins.length+' lignes':NAMES[o.wins[0].sym]+' ×'+o.wins[0].n}${o.mult>1?`, gains ×${o.mult}`:''} : +${fmt(o.total)}`);
-  else say(o.giant?'Le chef géant débarque !':o.newJars.length?'Une pièce d\'or de plus, elle reste là':'Rien cette fois');
+  if(o.total)say(`${o.wins.length>1?o.wins.length+' lignes':NAMES[o.wins[0].sym]+' ×'+o.wins[0].n} : +${fmt(o.total)}`);else say(o.giant?'Le chef géant débarque !':'Rien cette fois');
   if(k>=1){snd.win();smile(1800)}
   if(o.fills.length)await toss(o.fills);
   if(k>=15){snd.big();burst(innerWidth/2,innerHeight*.5,GOLD,90,15);await wait(600);await ask(k>=100?'Trois étoiles !':k>=40?'Festin !':'Régalade !',`${fmt(k)} fois votre mise`,'+'+fmt(o.total),'Continuer')}
-  else if(o.total||o.newJars.length)await wait(S.fast?300:800);
+  else if(o.total)await wait(S.fast?300:800);
   if(o.launch)await boilOver(o.launch);
-  if(o.end){
-    if(o.jarPay){clearWin();V.jars=copy(o.jarList);ui();say(`Pièces d\'or : +${fmt(o.jarPay)}`);snd.big();[...document.querySelectorAll('.jar')].forEach(j=>burst(...mid(j),GOLD,10,7));await wait(1300)}
-    if(o.freeWin)burst(innerWidth/2,innerHeight*.5,GOLD,70,14);
-    await ask('Service terminé','Total de vos tours gratuits','+'+fmt(o.freeWin),'Encaisser')}
-  busy=false;V=copy(S);ui();
-  if(S.free||auto){await wait(S.fast?150:400);if(!busy&&(S.free||auto)&&!document.querySelector('dialog[open]'))spin()}
+  busy=false;V=copy(S);clearWin();if(!o.launch)showWins(o.wins);else say('Les marmites se remplissent à nouveau');ui();
+  if(auto){await wait(S.fast?150:400);if(!busy&&auto&&!document.querySelector('dialog[open]'))spin()}
 }
 
+$('bRun').onclick=()=>{runB=!runB;$('bRun').setAttribute('aria-pressed',runB);if(runB)goB?.()};
+$('bgo').onclick=()=>goB?.();
 $('pots').onclick=e=>{const b=e.target.closest('.pot');if(b&&!busy){const i=+b.dataset.i,p=E.POTS[i];say(`${p.name} ${V.pots[i].n}/${p.goal}. ${p.bonus}`)}};
 $('spin').onclick=spin;
 $('bM').onclick=()=>{S.bet=BETS[Math.max(0,BETS.indexOf(S.bet)-1)];save();ui()};
@@ -329,15 +403,15 @@ $('bAuto').onclick=()=>{auto=auto?0:10;ui();if(auto&&!busy)spin()};
 $('bFast').onclick=()=>{S.fast=!S.fast;save();ui()};
 $('bSnd').onclick=()=>{S.snd=!S.snd;save();ui()};
 $('bRules').onclick=()=>{$('pay').innerHTML=Object.entries(E.PAY).map(([k,p])=>`<div>${use(k)}<span>${NAMES[k]}<br>${p.map(v=>fmt(v*S.bet/20)).join(' · ')}</span></div>`).join('');
-  $('rec').innerHTML=E.POTS.map(p=>`<div>${p.syms.map(use).join('')}<span>${p.name}, ${p.goal} doses. ${p.bonus}${p.id==='bleu'?' Mini 10×, Midi 25×, Maxi 100×, Méga 500× la mise.':''}</span></div>`).join('');$('rules').showModal();$('rules').scrollTop=0};
+  $('rec').innerHTML=E.POTS.map(p=>`<div>${p.syms.map(use).join('')}<span>${p.name}, ${p.goal} doses. ${p.bonus}</span></div>`).join('');$('rules').showModal();$('rules').scrollTop=0};
 $('rB').onclick=()=>$('rules').close();
-$('rules').addEventListener('close',()=>{if(!busy&&(auto||S.free&&S.free<E.FREE))spin()});
-document.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat&&e.target===document.body)e.preventDefault(),spin()});
+$('rules').addEventListener('close',()=>{if(!busy&&auto)spin()});
+document.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat&&e.target===document.body)e.preventDefault(),$('bonus').hidden?spin():goB?.()});
 {/* chargement des images, avec progression reelle */
-  const L=['room','marble','head','headblink','headhappy','body','armR','armL','knob','coin','tall','fire0','fire1','pot_n0','pot_lid','wild',...Object.keys(E.PAY).filter(k=>k!=='wild'),...PC.flatMap(c=>[1,2,3,4,5,6].map(l=>`pot_${c}${l}`))];let n=0;
+  const L=['paris','nuit','face','mill','plate','chef','marble','head','headblink','headhappy','body','armR','armL','knob','tall','fire0','fire1','pot_n0','pot_lid','wild',...Object.keys(E.PAY).filter(k=>k!=='wild'),...PC.flatMap(c=>[1,2,3,4,5,6].map(l=>`pot_${c}${l}`))];let n=0;
   const done=()=>{$('load').querySelector('b').style.width=100*++n/L.length+'%';if(n>=L.length)$('load').classList.add('ok')};
   L.forEach(s=>{const m=new Image;m.onload=m.onerror=done;m.src=`img/${s}.webp`;(self.keep??=[]).push(m)});setTimeout(()=>$('load').classList.add('ok'),12000)}
-paint();ui();if(S.free)say('Vos tours gratuits vous attendent');
+paint();ui();if(S.bonus){busy=true;ui();service().then(()=>{busy=false;V=copy(S);ui()})}
 }
 </script>
 </body>

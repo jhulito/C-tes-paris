@@ -99,6 +99,12 @@ def shoe():
 def coin():
     g=mat('or','#f0ae20',.2,1); h=mat('or2','#ffd860',.32,1); cyl((0,0,0),1.05,.18,g,(math.pi/2,0,0),bevel=.05,verts=128); torus((0,-.1,0),.95,.07,g,(math.pi/2,0,0)); cyl((0,-.09,0),.84,.04,h,(math.pi/2,0,0),verts=128)
     for i in range(36): a=2*math.pi*i/36; ball((.86*math.cos(a),-.12,.86*math.sin(a)),.028,g,seg=12)
-F=dict(crown=crown,spade=spade,shoe=shoe,coin=coin,gem=gem,moon=moon,skull=skull,clover=clover,heart=heart,dice=dice,bolt=bolt,star=stars,crystal=crystal)
+def mill():
+    w=mat('bo','#8f2415',.18,coat=1,bump=(7,.15)); g=mat('or','#e8a51c',.13,1); k=mat('gr','#1c1410',.5); os=[lathe([(0,-.85),(.44,-.85),(.48,-.8),(.47,-.55),(.31,-.32),(.24,.0),(.28,.22),(.42,.34),(0,.36)],w),lathe([(0,.40),(.36,.41),(.46,.55),(.42,.74),(.26,.88),(0,.9)],w),torus((0,0,.38),.36,.05,g),torus((0,0,-.80),.46,.05,g),ball((0,0,.98),.11,g)]
+    group(os,(0,2.35,0),(-.12,0,.2),.82)
+    for i in range(16): t=random.random(); ball((.55+random.gauss(0,.16)+t*.1,random.uniform(-.3,.1),-.5-t*.55),random.uniform(.03,.065),k if i%4 else g,seg=10)
+def plate():
+    p=mat('as','#fdfdfb',.12,coat=1); g=mat('or','#e8a51c',.13,1); o=lathe([(0,.02),(.62,.02),(.72,.07),(1.02,.19),(1.05,.2),(1.04,.16),(.72,.0),(.6,-.05),(0,-.05)],p,128,sub=1); t=torus((0,0,.195),1.03,.018,g); u=torus((0,0,.045),.66,.01,g); group([o,t,u],(1.25,0,0),(0,0,-.03),1.05)
+F=dict(mill=mill,plate=plate,crown=crown,spade=spade,shoe=shoe,coin=coin,gem=gem,moon=moon,skull=skull,clover=clover,heart=heart,dice=dice,bolt=bolt,star=stars,crystal=crystal)
 if __name__=='__main__':
     for n in names: stage(); F[n](); save(f'{OUT}/{n}.png')

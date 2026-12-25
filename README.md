@@ -4,7 +4,7 @@ Deux jeux mobiles de machine à sous pour s'amuser, avec des pièces fictives et
 
 ## Ça mijote !
 
-`ca-mijote/index.html` : la cuisine de la cheffe Mado. Les ingrédients gagnants remplissent quatre marmites, chacune avec son bonus.
+`ca-mijote/index.html` : la cuisine au néon du chef Nox. Les symboles gagnants remplissent quatre marmites en verre de potions fluo. Une fois pleine, le chef ferme le couvercle et la marmite lance son bonus.
 
 Équilibre : `node tools/rtp-mijote.mjs 1000000`. Le retour moyen est d'environ 95 %.
 

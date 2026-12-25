@@ -1,10 +1,12 @@
 # C-tes-paris
 
-Deux jeux mobiles de machine à sous pour s'amuser, avec des pièces fictives et sans argent réel. Univers, personnages et dessins originaux. Chaque jeu tient dans un seul fichier, à ouvrir dans un navigateur.
+Deux jeux mobiles de machine à sous pour s'amuser, avec des pièces fictives et sans argent réel. Univers, personnages et dessins originaux. À ouvrir dans un navigateur.
 
 ## Ça mijote !
 
-`ca-mijote/index.html` : la cuisine au néon du chef Nox. Les symboles gagnants remplissent quatre marmites en verre de potions fluo. Une fois pleine, le chef ferme le couvercle et la marmite lance son bonus.
+`ca-mijote/index.html` et ses images dans `ca-mijote/img` : la cuisine du chef Armand. Les symboles gagnants remplissent quatre marmites en verre. Une fois pleine, le chef ferme le couvercle et la marmite lance son bonus.
+
+Les images sont des rendus 3D originaux, produits avec Blender (`pip install bpy scikit-image pillow`) par les scripts de `tools/rendu`.
 
 Équilibre : `node tools/rtp-mijote.mjs 1000000`. Le retour moyen est d'environ 95 %.
 

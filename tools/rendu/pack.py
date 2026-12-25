@@ -1,0 +1,21 @@
+import glob,os,sys
+from PIL import Image
+F='fin/';D=sys.argv[1]+'/'
+def sv(i,n,q=86): i.save(D+n+'.webp',quality=q,method=6)
+o=lambda n:Image.open(F+n+'.png').convert('RGBA')
+for a,b in(('head','head'),('headblink','headblink'),('headhappy','headhappy'),('body','body'),('armR','armR'),('armL','armL')): sv(o('chef_'+a),b)
+for p in glob.glob(F+'pot_*.png'):
+    n=os.path.basename(p)[:-4]; sv(o(n),'knob' if n=='pot_knob' else n,84)
+for n in('crown','spade','shoe','coin','clover','dice','bolt','heart','star'): i=o(n); b=i.getbbox(); m=max(b[2]-b[0],b[3]-b[1])/2+4; cx,cy=(b[0]+b[2])/2,(b[1]+b[3])/2; sv(i.crop((int(cx-m),int(cy-m),int(cx+m),int(cy+m))).resize((192,192),1),n)
+for n in('fire0','fire1'): sv(o(n),n)
+sv(Image.open(F+'room.png').convert('RGB'),'room',84); sv(Image.open(F+'marble.png').convert('RGB'),'marble',80)
+a=o('chef_all'); h=o('chef_allhappy'); b=h.getbbox(); W=a.width
+top=b[1]
+sv(h.crop((W//2-315,top-8,W//2+315,top+622)).resize((200,200),1),'wild')
+H=a.height-top; w=int(H/3*1.0); bg=Image.new('RGBA',(w+20,H+20))
+px=bg.load()
+for y in range(bg.height):
+    t=y/bg.height
+    for x in range(bg.width): d=abs(x/bg.width-.5)*2; px[x,y]=(int(230-60*d-40*t),int(60-30*d-20*t),int(48-20*d),255)
+bg.alpha_composite(h.crop((W//2-w//2-10,top-10,W//2-w//2+w+10,a.height)),(0,10)); sv(bg.resize((232,int(232*bg.height/bg.width)),1),'tall')
+print(sum(os.path.getsize(x) for x in glob.glob(D+'*'))//1024,'Ko',len(glob.glob(D+'*')))

@@ -105,6 +105,47 @@ def mill():
     for i in range(16): t=random.random(); ball((.55+random.gauss(0,.16)+t*.1,random.uniform(-.3,.1),-.5-t*.55),random.uniform(.03,.065),k if i%4 else g,seg=10)
 def plate():
     p=mat('as','#fdfdfb',.12,coat=1); g=mat('or','#e8a51c',.13,1); o=lathe([(0,.02),(.62,.02),(.72,.07),(1.02,.19),(1.05,.2),(1.04,.16),(.72,.0),(.6,-.05),(0,-.05)],p,128,sub=1); t=torus((0,0,.195),1.03,.018,g); u=torus((0,0,.045),.66,.01,g); group([o,t,u],(1.25,0,0),(0,0,-.03),1.05)
-F=dict(mill=mill,plate=plate,crown=crown,spade=spade,shoe=shoe,coin=coin,gem=gem,moon=moon,skull=skull,clover=clover,heart=heart,dice=dice,bolt=bolt,star=stars,crystal=crystal)
+def chili():
+    r=mat('pim','#f00a10',.07,coat=1,sss=.12,emit=.06); g=mat('que','#2fae22',.28,coat=.7,emit=.05)
+    P=[(.62,0,.62),(.50,-.04,.34),(.36,-.08,.02),(.10,-.1,-.34),(-.28,-.08,-.62),(-.68,-.02,-.74),(-1.02,.02,-.62)]
+    os=[tube(P,.36,r,[.72,1.0,1.06,.92,.68,.36,.03])]
+    os.append(ball((.62,0,.62),.265,r)); d=(.36,0,.93)
+    for i in range(6):
+        a=2*math.pi*i/6; u=Vector((math.cos(a)*.93,math.sin(a),-math.cos(a)*.36)); c=Vector((.66,0,.72))
+        os.append(tube([tuple(c+Vector((.03,0,.1))),tuple(c+u*.24+Vector((0,0,.02))),tuple(c+u*.33+Vector((-.07,0,-.19)))],.1,g,[1,1,.15]))
+    os.append(ball((.67,0,.76),.2,g,(1,1,.62),(0,.35,0))); os.append(tube([(.68,0,.78),(.74,0,.98),(.70,-.02,1.14),(.56,-.04,1.24)],.075,g,[1.2,.9,.95,1.25]))
+    group(os,(0,-.12,0),(.13,0,-.17),.92)
+def cloche():
+    g=mat('or','#f0ab1c',.1,1); k=mat('or2','#ffd860',.2,1); os=[lathe([(.0,.62),(.2,.61),(.45,.52),(.68,.34),(.82,.08),(.87,-.22),(.87,-.40),(.92,-.44),(.90,-.5),(.80,-.5)],g,128,sub=1),torus((0,0,-.30),.875,.028,k),ball((0,0,.84),.13,k),cyl((0,0,.68),.06,.18,g),lathe([(0,-.62),(.7,-.62),(1.08,-.54),(1.16,-.50),(1.15,-.47),(.95,-.53),(0,-.55)],k,128)]
+    group(os,(.12,0,0),(0,0,-.08),.98)
+def halfcyl(w,r,m,n=24,t=.0):
+    v=[(x,-r*math.cos(math.pi*i/n),r*.8*math.sin(math.pi*i/n)) for x in(-w/2,w/2) for i in range(n+1)]; f=[(i,i+n+1,i+n+2,i+1) for i in range(n)]+[tuple(range(n,-1,-1)),tuple(range(n+1,2*n+2)),(0,n,2*n+1,n+1)]
+    return mesh('couv',v,f,m,smooth=False,bevel=.03)
+def pieces(L):
+    g=mat('or','#f7b21e',.16,1); h=mat('or2','#ffd860',.28,1); os=[]
+    for x,y,z,a,b in L: c=cyl((x,y,z),.2,.05,g,(a,b,0),bevel=.012); e=cyl((0,0,.003),.15,.052,h); e.parent=c; os.append(c)
+    return os
+def coffre(gold,opened):
+    w=mat('bois','#c01228' if gold else '#8a4a1e',.3,coat=.7,bump=(5,.25)); g=mat('or','#f0ab1c',.12,1) if gold else mat('fer','#c9a35a',.25,1); k=mat('noir','#1a0d06',.6); os=[box((0,0,-.42),(1.7,1.05,.8),w,bevel=.04)]
+    for x in(-.62,.62): os.append(box((x,0,-.42),(.16,1.11,.84),g,bevel=.025))
+    os+= [box((0,0,-.80),(1.78,1.13,.1),g,bevel=.03),box((0,-.0,-.04),(1.76,1.11,.09),g,bevel=.03)]
+    lid=[halfcyl(1.7,.525,w)]
+    for x in(-.62,.62): q=halfcyl(.16,.56,g); q.location=(x,0,0); lid.append(q)
+    lid.append(box((0,0,.02),(1.76,1.11,.08),g,bevel=.03)); lo=[box((0,-.56,.0),(.34,.1,.38),g,bevel=.05),cyl((0,-.62,.03),.05,.04,k,(math.pi/2,0,0)),box((0,-.62,-.06),(.045,.04,.14),k,bevel=.01)]
+    L=group(lid,(-1.25 if opened else 0,0,0),(0,.5 if opened else 0,.36 if opened else .03)); os.append(L)
+    for q in lo: q.location.z-=.16 if opened else 0; os.append(q)
+    if opened:
+        random.seed(3); P=[(random.uniform(-.68,.68),random.uniform(-.36,.36),0,random.uniform(-.7,.9),random.uniform(-.6,.6)) for i in range(70)]; os+=pieces([(x,y,.06+.36*(1-(x/.85)**2)*(1-(y/.75)**2)*random.uniform(.6,1),a,b) for x,y,_,a,b in P]); os.append(ball((0,0,.0),.5,mat('tas','#e8a51c',.3,1),(1.35,.8,.55)))
+    group(os,(.28,0,.42),(0,0,.02 if not opened else -.12),.98 if not opened else .92)
+def tas(n):
+    random.seed(n); L=[]
+    for k,(x,y,h) in enumerate([(0,-.3,3),(.42,-.05,5),(-.42,-.05,4),(.0,.3,8),(-.72,.25,2),(.75,.3,3)][:n]):
+        for i in range(h): L.append((x+random.uniform(-.02,.02),y+random.uniform(-.02,.02),-.6+i*.055,0,0))
+    for i in range(3+n*2): L.append((random.uniform(-.85,.85),random.uniform(-.75,-.4),-.6+random.uniform(0,.03),random.uniform(-.1,.1),random.uniform(-.1,.1)))
+    group(pieces(L),(.5,0,.15),(0,0,.32 if n<4 else .28),1.22 if n<4 else 1.12)
+def jeton():
+    g=mat('or','#f5a60a',.3,.75,coat=.6,emit=.1); h=mat('or2','#ffcf3a',.38,.6,emit=.18); d=mat('or3','#fff0a8',.25,.5,emit=.35); os=[cyl((0,0,0),1.05,.26,g,(math.pi/2,0,0),bevel=.05,verts=128),torus((0,-.13,0),.93,.085,d,(math.pi/2,0,0)),cyl((0,-.12,0),.82,.05,h,(math.pi/2,0,0),verts=128)]
+    s=extr(star(5,.6,.27),.08,d,.04); s.location=(0,-.18,0); os.append(s); group(os,(.1,0,.42),(0,0,0),1)
+F=dict(jeton=jeton,chili=chili,cloche=cloche,coffre0=lambda:coffre(0,0),coffre0o=lambda:coffre(0,1),coffre1=lambda:coffre(1,0),coffre1o=lambda:coffre(1,1),tas1=lambda:tas(2),tas2=lambda:tas(4),tas3=lambda:tas(6),mill=mill,plate=plate,crown=crown,spade=spade,shoe=shoe,coin=coin,gem=gem,moon=moon,skull=skull,clover=clover,heart=heart,dice=dice,bolt=bolt,star=stars,crystal=crystal)
 if __name__=='__main__':
     for n in names: stage(); F[n](); save(f'{OUT}/{n}.png')

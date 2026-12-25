@@ -1,6 +1,6 @@
 import sys,os; sys.path.insert(0,os.path.dirname(__file__))
 from common import *
-out,W,H,s,night=sys.argv[1],int(sys.argv[2]),int(sys.argv[3]),int(sys.argv[4]),sys.argv[5]=='nuit'; random.seed(11)
+out,W,H,s,lieu=sys.argv[1],int(sys.argv[2]),int(sys.argv[3]),int(sys.argv[4]),sys.argv[5]; night=lieu in('nuit','neige'); VILLE=lieu in('jour','nuit'); random.seed(11)
 reset(W,H,s,False); world((.10,.15,.42) if night else (.70,.84,1),.35 if night else .75)
 # maillages regroupes par matiere : un seul objet Blender par matiere
 LOT={}
@@ -20,11 +20,11 @@ def flush():
 def sky():
     bpy.ops.mesh.primitive_plane_add(size=1,location=(0,90,18),rotation=(math.pi/2,0,0)); o=bpy.context.object; o.scale=(150,90,1); m=bpy.data.materials.new('ciel'); m.use_nodes=True; n=m.node_tree.nodes;l=m.node_tree.links; n.clear()
     g=n.new('ShaderNodeTexCoord');sp=n.new('ShaderNodeSeparateXYZ');r=n.new('ShaderNodeValToRGB');e=n.new('ShaderNodeEmission');u=n.new('ShaderNodeOutputMaterial');no=n.new('ShaderNodeTexNoise');mp=n.new('ShaderNodeMapping');cr=n.new('ShaderNodeValToRGB');mx=n.new('ShaderNodeMixRGB')
-    C=[(.30,'#ff9a5c'),(.40,'#c2558e'),(.52,'#4a3a9a'),(.75,'#101c58')] if night else [(.30,'#ffe3c2'),(.40,'#ffd9cf'),(.50,'#b5dcf6'),(.75,'#5aa9e8')]
+    C=[(.30,'#3a6fb0'),(.42,'#1fae9a'),(.55,'#2a4aa8'),(.75,'#0c1240')] if lieu=='neige' else [(.30,'#fff0d0'),(.40,'#bfe9ff'),(.50,'#6cc4f5'),(.75,'#1f86e0')] if lieu=='mer' else [(.30,'#ff9a5c'),(.40,'#c2558e'),(.52,'#4a3a9a'),(.75,'#101c58')] if night else [(.30,'#ffe3c2'),(.40,'#ffd9cf'),(.50,'#b5dcf6'),(.75,'#5aa9e8')]
     r.color_ramp.elements[0].position=C[0][0];r.color_ramp.elements[0].color=(*hexc(C[0][1]),1);r.color_ramp.elements[1].position=C[3][0];r.color_ramp.elements[1].color=(*hexc(C[3][1]),1)
     for p,c in C[1:3]: x=r.color_ramp.elements.new(p); x.color=(*hexc(c),1)
-    mp.inputs['Scale'].default_value=(5,14,1); no.inputs['Detail'].default_value=8; no.inputs['Scale'].default_value=1.1; cr.color_ramp.elements[0].position=.52;cr.color_ramp.elements[1].position=.72
-    cr.color_ramp.elements[0].color=(0,0,0,1);cr.color_ramp.elements[1].color=(.8,.8,.8,1) if not night else (.35,.35,.35,1); mx.inputs[2].default_value=(*hexc('#ff9fae' if night else '#fff6f0'),1)
+    mp.inputs['Scale'].default_value=(9,1.6,1) if lieu=='neige' else (5,14,1); no.inputs['Detail'].default_value=8; no.inputs['Scale'].default_value=1.1; cr.color_ramp.elements[0].position=.52;cr.color_ramp.elements[1].position=.72
+    cr.color_ramp.elements[0].color=(0,0,0,1);cr.color_ramp.elements[1].color=(.8,.8,.8,1) if not night else ((.95,.95,.95,1) if lieu=='neige' else (.35,.35,.35,1)); mx.inputs[2].default_value=(*hexc('#46ffb0' if lieu=='neige' else '#ff9fae' if night else '#fff6f0'),1)
     l.new(g.outputs['Generated'],sp.inputs[0]);l.new(sp.outputs[1],r.inputs[0]);l.new(g.outputs['Generated'],mp.inputs[0]);l.new(mp.outputs[0],no.inputs['Vector']);l.new(no.outputs[0],cr.inputs[0]);l.new(cr.outputs[0],mx.inputs[0]);l.new(r.outputs[0],mx.inputs[1]);l.new(mx.outputs[0],e.inputs[0]);l.new(e.outputs[0],u.inputs[0]); e.inputs[1].default_value=.75 if night else 1.0
     o.data.materials.append(m)
 sky()
@@ -57,7 +57,7 @@ def eiffel(loc,k):
     if night:
         gl=mat('scin','#fff4c8',.3,emit=14)
         for i in range(110): z=random.uniform(.2,11); w=hw(z); f=random.choice([-1,1]); qball((loc[0]+k*random.uniform(-w,w),loc[1]-k*w*1.1,loc[2]+k*z),.05*k/1.6,gl,seg=8)
-eiffel((7.3,40,-2.2),1.75)
+if VILLE: eiffel((7.3,40,-2.2),1.75)
 fac=[mat('fa%d'%i,c,.85) for i,c in enumerate(('#f3e3c6','#ead6b4','#f7ecd8','#e6cfae'))]; zinc=[mat('zi%d'%i,c,.35,metal=.45) for i,c in enumerate(('#8ea3b5','#7b91a6','#9fb1c0'))]; tc=mat('tc','#c8663c',.8); wd=mat('vit','#33455c',.15,coat=1); wl=mat('vitl','#ffc861',.4,emit=5); fr=mat('cor','#f8f0e0',.8)
 AR=[mat('smooth_ar%d'%i,c if not night else '#1f4a3a',.9) for i,c in enumerate(('#6aa65a','#86b868','#4f8f55'))]; FE=[mat('smooth_fe%d'%i,c,.6) for i,c in enumerate(('#3f8f42','#5aa850'))]; FL=[mat('smooth_fl%d'%i,c,.5) for i,c in enumerate(('#e8304a','#ff6f8a'))]
 def bat(x,y,z,w,d,h):
@@ -72,11 +72,48 @@ def bat(x,y,z,w,d,h):
     for i in range(random.randint(1,2)):
         X=x+random.uniform(-w/3,w/3); qbox((X,y,z+h+r+.2),(.8,.3,.6),fr,bevel=.02)
         for j in range(4): qbox((X-.27+.18*j,y,z+h+r+.62),(.1,.1,.28),tc)
-for row,(y,z) in enumerate(((13,-7.0),(18,-6.7),(24,-6.4),(31,-6.0))):
+for row,(y,z) in enumerate(((13,-7.0),(18,-6.7),(24,-6.4),(31,-6.0)) if VILLE else ()):
     x=-22-row*3
     while x<24+row*3:
         w=random.uniform(2.4,4.2); bat(x+w/2,y+random.uniform(-.6,.6),z,w,2.6,random.uniform(3.2,4.7)+row*.15); x+=w+random.uniform(0,.15)
-for i in range(26): qball((random.uniform(-24,24),random.uniform(15,30),random.uniform(-3.6,-2.8)),random.uniform(.5,1),AR[i%3],seg=12)
+for i in range(26 if VILLE else 0): qball((random.uniform(-24,24),random.uniform(15,30),random.uniform(-3.6,-2.8)),random.uniform(.5,1),AR[i%3],seg=12)
+def relief(y,base,h,w,m,m2,seed,step=.45,dep=9,f=.16):
+    from mathutils import noise
+    nx=int(w/step);ny=int(dep/step);v=[];fa=[]
+    for j in range(ny+1):
+        for i in range(nx+1):
+            X=-w/2+i*step;Y=j*step;k=math.sin(math.pi*min(1,j/ny*.5+.0)); n=noise.ridged_multi_fractal(Vector((X*f+seed,Y*f,seed)),1.0,2.1,6,1.0,2.0)
+            v.append((X,y+Y,base+k*h*(.25+.42*n)*(1+.35*math.sin(X*.13+seed))*(min(1,(1-abs(X)/(w/2))*2.6)**.8 if lieu=='mer' else 1)))
+    fa=[(a:=j*(nx+1)+i,a+1,a+nx+2,a+nx+1) for j in range(ny) for i in range(nx)]
+    o=mesh('relief',v,fa,m,smooth=True)
+    if m2:
+        o.data.materials.append(m2)
+        for q in o.data.polygons: q.material_index=1 if q.normal.z<.50 else 0
+    return o
+if lieu=='neige':
+    sn=mat('neige','#e8f1ff',.6); ro=mat('roche','#51607e',.9); sa=mat('sapin','#1d4a44',.9); sb=mat('sapinb','#dfeaff',.7); bo=mat('chalet','#7a4322',.7)
+    light((-20,5,22),(4,48,2),14,30000,(.62,.80,1)); light((14,8,16),(0,24,-4),10,3500,(.55,.75,1)); relief(48,-7,21,95,sn,ro,3.1); relief(33,-7.5,9,75,sn,ro,8.4,f=.2); relief(12,-6.6,1.6,60,sn,None,5.2,dep=20,f=.05)
+    for i in range(130):
+        X=random.uniform(-20,20);Y=random.uniform(13,29);k=random.uniform(.6,1.15); Z=-5.6+(Y-13)*.10
+        for j in range(4): R=(.75-.16*j)*k; lathe([(R,0),(R*.55,.34*k),(.02,.85*k)],sa,10,loc=(X,Y,Z+j*.48*k)); lathe([(R*.80,.13*k),(R*.5,.40*k),(.02,.88*k)],sb,10,loc=(X,Y-.03,Z+j*.48*k+.02))
+    for X,Y in((-6.6,17),(-3.2,22),(5.2,18.5),(8.6,24),(1.0,26)):
+        Z=-4.9+(Y-13)*.10; qbox((X,Y,Z+.7),(2.6,2,1.5),bo); v=[(-1.7,-1.4,0),(1.7,-1.4,0),(1.7,1.4,0),(-1.7,1.4,0),(0,-1.4,1.25),(0,1.4,1.25)]; o=mesh('t',v,[(0,1,4),(3,5,2),(0,4,5,3),(1,2,5,4),(0,3,2,1)],sn,smooth=False,bevel=.12); o.location=(X,Y,Z+1.4)
+        for dx in(-.7,0,.7): qbox((X+dx,Y-1.02,Z+.8),(.38,.06,.5),wl)
+        qbox((X,Y-1.42,Z+1.75),(.32,.05,.34),wl)
+    st=mat('smooth_et','#ffffff',.5,emit=6)
+    for i in range(90): qball((random.uniform(-32,32),85,random.uniform(12,36)),random.uniform(.05,.13),st,seg=6)
+if lieu=='mer':
+    o=mesh('eau',[(-160,9,-5.2),(160,9,-5.2),(160,89,-5.2),(-160,89,-5.2)],[(0,1,2,3)],mat('eau','#0a86b8',.12,coat=1,bump=(1.1,1.0))); ve=mat('gar','#6f9a4a',.95); rk=mat('cal','#d9c3a0',.9)
+    relief(44,-6.4,11,46,ve,rk,2.2,f=.14).location.x=-26; relief(60,-6.4,8,60,ve,rk,6.7,f=.12).location.x=34
+    PA=[mat('pa%d'%i,c,.85) for i,c in enumerate(('#ffd9a0','#ffb38a','#ff9f8f','#ffe9c4','#f7c6a8','#fff3dc'))]; RO=mat('tuile','#d4623a',.85); VO=mat('volet','#2f8f9a',.6)
+    for i in range(46):
+        k=i%4; X=-14.5+random.uniform(0,10.5)-k*.9; Y=24+k*3.1; Z=-5.3+k*1.05; w=random.uniform(1.2,1.9);h=random.uniform(1.6,2.8); qbox((X,Y,Z+h/2),(w,1.4,h),random.choice(PA))
+        o=mesh('t',[(-w/2-.1,-.8,0),(w/2+.1,-.8,0),(w/2+.1,.8,0),(-w/2-.1,.8,0),(-w/2-.1,0,.42),(w/2+.1,0,.42)],[(0,1,5,4),(2,3,4,5),(0,4,3),(1,2,5)],RO,smooth=False); o.location=(X,Y,Z+h)
+        for a in range(2):
+            for b in range(int(h/.75)): x=X-w/4+a*w/2; z=Z+h-.5-b*.72; qbox((x,Y-.71,z),(.2,.05,.34),wd); qbox((x-.17,Y-.73,z),(.11,.04,.36),VO); qbox((x+.17,Y-.73,z),(.11,.04,.36),VO)
+    cl=mat('smooth_toile','#ffffff',.6); hu=[mat('coq%d'%i,c,.3,coat=1) for i,c in enumerate(('#ffffff','#e8304a','#1f5fc0'))]
+    for i,(X,Y,k) in enumerate(((3.4,20,1.0),(6.4,27,1.15),(1.4,33,1.0),(9.8,36,1.3),(-1.5,24,.7),(5.0,44,1.2),(12.5,30,1.1))):
+        qbox((X,Y,-5.0),(1.5*k,.5*k,.34*k),hu[i%3]); mesh('v',[(X-.08*k,Y,-4.6),(X-.08*k,Y,-4.6+2.5*k),(X-.9*k,Y,-4.6)],[(0,1,2)],cl,smooth=False); mesh('v',[(X+.04*k,Y,-4.6),(X+.04*k,Y,-4.6+2.2*k),(X+.75*k,Y,-4.6)],[(0,1,2)],hu[(i+1)%3] if i%2 else cl,smooth=False); qbox((X-.02,Y,-3.4),(.04,.04,2.6*k),hu[0])
 # verriere
 br=mat('lai','#d9a840',.2,1); wh=mat('mont','#1f4f4a',.35,coat=.5)
 for x in(-5.4,-2.7,0,2.7,5.4): box((x,2,1.6),(.13,.18,9),wh,bevel=.03)

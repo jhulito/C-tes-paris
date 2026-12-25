@@ -159,7 +159,7 @@ dialog .go{height:52px;border-radius:14px;background:linear-gradient(#ef4a40,#c0
 <div id="bctl"><button class="pill" id="bRun" aria-pressed="true">Auto</button><button id="bgo"><img src="img/knob.webp" alt=""><span>Lancer</span></button><div id="bmsg" role="status" aria-live="polite"></div></div></div></section>
 <section id="home" aria-label="Accueil"><div id="hin">
 <div id="hbal"><img src="img/jeton.webp" alt=""><span id="hB"></span></div><h1>Ça mijote !</h1>
-<div id="hst" aria-hidden="true"><img id="hch" src="img/chef.webp" alt=""><img class="hp" style="left:-4%" src="img/pot_v5.webp" alt=""><img class="hp" style="right:-4%" src="img/pot_r5.webp" alt="">
+<div id="hst" aria-hidden="true"><img id="hch" src="img/chef.webp" alt=""><img class="hp" style="left:-4%" src="img/pot_r5.webp" alt=""><img class="hp" style="right:-4%" src="img/pot_v5.webp" alt="">
 <img class="hs" style="left:3%;top:4%" src="img/clover.webp" alt=""><img class="hs" style="right:3%;top:2%;animation-delay:-1s" src="img/crown.webp" alt=""><img class="hs" style="left:9%;top:31%;animation-delay:-1.7s" src="img/dice.webp" alt=""><img class="hs" style="right:8%;top:30%;animation-delay:-.5s" src="img/chili.webp" alt=""></div>
 <button id="play">Commencer à jouer</button>
 <div class="hr"><button data-rules>Règles</button><button data-snd id="hS"></button></div>
@@ -170,7 +170,7 @@ dialog .go{height:52px;border-radius:14px;background:linear-gradient(#ef4a40,#c0
 <dialog id="dlg"><h2 id="dT"></h2><p id="dP"></p><div class="num" id="dN"></div><div id="dF"></div><button class="go" id="dB"></button></dialog>
 <dialog id="rules"><h2>Règles et gains</h2><p>Alignez au moins 3 symboles identiques depuis la gauche, sur l'une des 20 lignes. Gains pour 3, 4 et 5 symboles, à votre mise actuelle :</p><div class="pay" id="pay"></div>
 <h3>Chef Armand</h3><p>Le chef est joker : il remplace tous les symboles. Parfois, il débarque en version géante et recouvre un rouleau entier.</p>
-<h3>Les trois marmites</h3><p>Chaque symbole d'une ligne gagnante verse une dose de potion dans la marmite de sa couleur. Les porte-bonheur verts, trèfle et fer à cheval, versent la leur dans la marmite la moins remplie. Quand une marmite est pleine, le chef ferme le couvercle et le grand service commence. Toute autre marmite remplie à 85 % ou plus est servie avec elle, et leurs effets s'additionnent.</p><div class="pay" id="rec" style="grid-template-columns:minmax(0,1fr)"></div>
+<h3>Les trois marmites</h3><p>Chaque symbole d'une ligne gagnante verse une dose de potion dans la marmite de sa couleur. Les symboles bleus, étoile et éclair, versent la leur dans la marmite la moins remplie. Quand une marmite est pleine, le chef ferme le couvercle et le grand service commence. Toute autre marmite remplie à 85 % ou plus est servie avec elle, et leurs effets s'additionnent.</p><div class="pay" id="rec" style="grid-template-columns:minmax(0,1fr)"></div>
 <h3>Le grand service</h3><p>La grille est vide et vous avez 3 coups. Chaque tête du chef qui tombe reste en place avec son montant, et vos coups repartent au maximum. Le premier coup fait toujours tomber au moins trois têtes, puis elles se font un peu plus rares à chaque coup.</p>
 <p>Une colonne de 3 têtes complétée verse ses montants dans la cagnotte et libère ses cases. Quand il ne reste plus de coup, les têtes encore sur la grille sont comptées aussi.</p>
 <p>De rares têtes valent un jackpot : Mini 10×, Midi 25×, Maxi 100×, Méga 500× la mise. Le grand service se joue à la mise moyenne utilisée pour remplir les marmites.</p>
@@ -182,9 +182,9 @@ dialog .go{height:52px;border-radius:14px;background:linear-gradient(#ef4a40,#c0
 globalThis.Engine=(()=>{
   const PAY={wild:[50,200,1000],crown:[40,120,500],heart:[30,90,350],shoe:[20,60,220],bolt:[20,60,200],clover:[12,35,120],dice:[10,30,100],star:[10,25,90],spade:[8,20,75]};
   const W={wild:3,crown:8,heart:9,shoe:11,bolt:12,clover:14,dice:15,star:16,spade:17};
-  const POTS=[{id:'violet',name:'Double',syms:['spade','crown'],goal:48,bonus:'Deux grilles en même temps, chacune avec ses propres coups.'},
-    {id:'bleu',name:'Rab',syms:['star','bolt'],goal:44,bonus:'4 coups au lieu de 3.'},
-    {id:'rouge',name:'Piment',syms:['dice','heart'],goal:41,bonus:'Des piments rouges distribuent leur montant à toutes les têtes de leur grille, puis deviennent une tête.'}],LUCKY=['clover','shoe'];
+  const POTS=[{id:'rouge',name:'Upsized',syms:['dice','heart'],goal:41,bonus:'Deux grilles en même temps, chacune avec ses propres coups.'},
+    {id:'vert',name:'Yummy',syms:['clover','shoe'],goal:35,bonus:'4 coups au lieu de 3.'},
+    {id:'violet',name:'Spicy',syms:['spade','crown'],goal:53,bonus:'Des piments rouges distribuent leur montant à toutes les têtes de leur grille, puis deviennent une tête.'}],LUCKY=['star','bolt'];
   const LINES=['11111','00000','22222','01210','21012','00122','22100','10001','12221','01110','21112','10121','12101','01010','21212','11011','11211','02020','20202','02220'].map(s=>[...s].map(Number));
   const GIANT=.012,NEAR=.85,HEAD=.08,SLOW=.94,CHILI=.2;
   /* HEAD : chance de tête par case au 1er coup, multipliée par SLOW à chaque coup suivant */
@@ -229,7 +229,7 @@ globalThis.Engine=(()=>{
       const land=(i,must)=>{const chili=!!B.fx[2]&&(must||Math.random()<CHILI),v=draw(chili?CHILIS:HEADS);G.cells[i]={v,j:chili?null:JACK[v]||null};e.drops.push({i,v,j:G.cells[i].j,chili})};
       G.cells.forEach((x,i)=>{if(!x&&Math.random()<HEAD*SLOW**B.n)land(i)});
       while(!B.n&&e.drops.length<3){const i=Math.random()*15|0;if(!G.cells[i])land(i)}
-      /* la marmite Piment garantit au moins un piment par grille, au 2e coup au plus tard */
+      /* la marmite Spicy garantit au moins un piment par grille, au 2e coup au plus tard */
       if(B.fx[2]&&B.n===1&&!G.hot&&!e.drops.some(d=>d.chili)){const free=G.cells.flatMap((x,i)=>x?[]:[i]);land(free[Math.random()*free.length|0],true)}
       /* chaque piment sert les têtes présentes, puis devient une tête à son tour */
       const wait=new Set(e.drops.filter(d=>d.chili).map(d=>d.i));if(wait.size)G.hot=true;
@@ -307,12 +307,12 @@ function burst(x,y,colors,n,pow=9){
 function tick(){cx.clearRect(0,0,cv.width,cv.height);bits=bits.filter(b=>--b.l>0&&b.y<cv.height+20);
   for(const b of bits){b.vy+=.3;b.x+=b.vx;b.y+=b.vy;cx.fillStyle=b.c;cx.globalAlpha=Math.min(1,b.l/25);cx.beginPath();cx.ellipse(b.x,b.y,b.r,b.r*(b.c==='#ffc531'?Math.abs(Math.cos(b.l/7))*.9+.1:1),0,0,7);cx.fill()}
   cx.globalAlpha=1;if(bits.length)requestAnimationFrame(tick);else{run=false;cx.clearRect(0,0,cv.width,cv.height)}}
-const GOLD=['#ffc531','#ffc531','#ffe9a0','#e8322c'],SOUP=[['#8a1cf0','#d9a0ff'],['#0f84ff','#a0e4ff'],['#f01830','#ffb09a']];
+const GOLD=['#ffc531','#ffc531','#ffe9a0','#e8322c'],SOUP=[['#f01830','#ffb09a'],['#12b422','#b0ff80'],['#8a1cf0','#d9a0ff']];
 
 /* dessin */
 const use=s=>`<img src="img/${s}.webp" alt="">`;
 const cell=x=>x.giant?`<div class="c">${x.top?'<img class="tall" src="img/tall.webp" alt="">':''}</div>`:`<div class="c${''}">${use(x.s)}</div>`;
-const PC=['v','b','r'],pic=(i,l)=>`img/pot_${l?PC[i]+l:'n0'}.webp`;
+const PC=['r','g','v'],pic=(i,l)=>`img/pot_${l?PC[i]+l:'n0'}.webp`;
 $('pots').innerHTML=E.POTS.map((p,i)=>`<button class="pot" data-i="${i}" id="pot${i}" style="--c:${SOUP[i][0]}"><span class="im">${i===1?'':'<span class="stand"></span>'}<span class="gl"></span><img class="fire" src="img/fire0.webp" alt=""><img class="fire" src="img/fire1.webp" alt=""><img class="lv" src="${pic(i,0)}" alt=""><span class="bub">${[30,42,55,66].map((x,k)=>`<i style="left:${x}%;animation-delay:${-k*.55}s"></i>`).join('')}</span><img class="lid" src="img/pot_lid.webp" alt=""></span><span class="tag"><span>${p.name}</span><i><b></b></i></span></button>`).join('');
 const lvl=[0,0,0];
 function level(i,l){

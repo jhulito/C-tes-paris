@@ -9,7 +9,7 @@ Deux jeux mobiles de machine à sous pour s'amuser, avec des pièces fictives et
 - 3 coups au départ ; chaque tête qui tombe remet les coups au maximum.
 - Une colonne complète verse ses montants dans la cagnotte, libère ses cases et allume sa cloche. Les têtes restantes sont comptées à la fin.
 - Les cinq cloches d'une grille allumées donnent le super jackpot, 1 000 fois la mise.
-- Double : deux grilles. Rab : 4 coups. Piment : des piments distribuent leur montant à toutes les têtes. Les effets s'additionnent quand plusieurs marmites sont servies ensemble.
+- Upsized (rouge) : deux grilles. Yummy (verte) : 4 coups. Spicy (violette) : des piments distribuent leur montant à toutes les têtes. Les effets s'additionnent quand plusieurs marmites sont servies ensemble.
 
 L'accueil donne accès aux thèmes, à la boutique de pièces (gratuite, avec un délai) et aux coffres. Prix, délais et lots sont dans `TH`, `SHOP` et `CHEST`, au début du script d'affichage.
 

@@ -1,10 +1,19 @@
 # C-tes-paris
 
+Deux jeux mobiles de machine à sous pour s'amuser, avec des pièces fictives et sans argent réel. Univers, personnages et dessins originaux. Chaque jeu tient dans un seul fichier, à ouvrir dans un navigateur.
+
+## Ça mijote !
+
+`ca-mijote/index.html` : la cuisine de la cheffe Mado. Les ingrédients gagnants remplissent quatre marmites, chacune avec son bonus.
+
+Équilibre : `node tools/rtp-mijote.mjs 1000000`. Le retour moyen est d'environ 95 %.
+
 ## Pizz'Éruption
 
-Jeu mobile de machine à sous pour s'amuser, avec des pièces fictives et sans argent réel. Univers, personnage et dessins originaux.
+`index.html` : la pizzeria au pied du volcan.
 
-- `index.html` : le jeu complet, à ouvrir dans un navigateur.
-- `tools/rtp.mjs` : simule le moteur du jeu pour vérifier son équilibre (`node tools/rtp.mjs 2000000`). Le retour moyen visé est d'environ 96 %.
+Équilibre : `node tools/rtp.mjs 2000000`. Le retour moyen est d'environ 96 %.
 
-Les probabilités et les gains se règlent en haut du bloc `<script id="engine">`. Après un changement, relancer la simulation et corriger le pourcentage affiché dans les règles.
+## Réglages
+
+Les probabilités et les gains sont en haut du bloc `<script id="engine">` de chaque jeu. Après un changement, relancer la simulation et corriger le pourcentage affiché dans les règles.

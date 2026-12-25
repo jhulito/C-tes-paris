@@ -15,7 +15,7 @@ L'accueil donne accès aux thèmes, à la boutique de pièces (gratuite, avec un
 
 Les images sont des rendus 3D originaux, produits avec Blender (`pip install bpy scikit-image pillow`) par les scripts de `tools/rendu`.
 
-Équilibre : `node tools/rtp-mijote.mjs 1000000`. Le retour moyen est d'environ 95 %.
+Équilibre : `node tools/rtp-mijote.mjs 1000000`. Le retour moyen est d'environ 96 %.
 
 ## Pizz'Éruption
 

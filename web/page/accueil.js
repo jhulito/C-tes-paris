@@ -8,27 +8,66 @@ function choixFichiers(props, texte, fort) {
   const i = h('input', { type: 'file', multiple: true, hidden: true, onchange: () => { moteur.importe(i.files); i.value = ''; }, ...props });
   return [i, h('button' + (fort ? '.fort' : ''), { onclick: () => i.click() }, texte)];
 }
+/** Liaison avec Winamax : le bloc dépend de l'endroit où la page est ouverte. */
+function liaison() {
+  const e = h('div.liaison', {});
+  let cle = null;
+  const peint = () => {
+    if (!e.isConnected && cle !== null) return document.removeEventListener('etat', peint);
+    const a = moteur.etat.app, k = JSON.stringify(a && [a.installe, a.relie, a.souci, a.aveugle, a.fichiers, a.lu && Math.floor(a.lu / 60000)]);
+    if (k === cle || e.contains(document.activeElement) && document.activeElement.matches('input')) return;
+    cle = k;
+    e.replaceChildren(h('div', {}, contenuLiaison(a)));
+  };
+  document.addEventListener('etat', peint);
+  peint();
+  return e;
+}
+function contenuLiaison(a) {
+  if (!a) {
+    return h('details', {}, h('summary', {}, 'Récupérer tous mes tournois automatiquement'),
+      h('ol', {}, h('li', {}, 'Sur ton Mac, ouvre l’app Claude (celle qu’on installe, pas le site).'),
+        h('li', {}, 'Ouvre cette page dedans, puis choisis « Installer comme app » (« Install as app ») dans son menu.'),
+        h('li', {}, 'Dans l’app Labo Poker, clique sur « Relier Winamax » et accepte l’autorisation.')),
+      h('p.petit.doux', {}, 'L’app lit alors tous les tournois enregistrés sur ce Mac, puis les nouveaux. Ils arrivent ici tout seuls.'));
+  }
+  if (a.installe) {
+    const ouvre = a.installe === 'installed';
+    return [h('p', {}, ouvre ? 'L’app Labo Poker est installée : elle lit tes tournois toute seule.' : 'Installe l’app : elle lira tous les tournois enregistrés sur ce Mac, puis les nouveaux.'),
+      h('div.actions', {}, h('button.fort', { onclick: () => a.demande().then((r) => { if (r === 'unavailable' || r === 'failed') dire('Impossible depuis cette fenêtre. Essaie depuis le menu de la page.'); }, (e) => dire(e.message)) }, ouvre ? 'Ouvrir l’app' : 'Installer l’app'))];
+  }
+  const c = h('input', { id: 'chemin', value: a.chemin, placeholder: '/Users/…/history', autocapitalize: 'off', spellcheck: false });
+  const autre = h('details', { open: a.souci === 'absent' }, h('summary', {}, 'Indiquer un autre dossier'), h('label', {}, 'Chemin du dossier « history »', c), h('p', {}, h('button', { onclick: () => moteur.relieWinamax(c.value) }, 'Utiliser ce dossier')));
+  if (!a.relie) {
+    return [h('p', {}, 'L’app peut lire toute seule les tournois que Winamax a enregistrés sur cet ordinateur. Claude va te demander une autorisation large, l’accès complet à l’ordinateur. Labo Poker s’en sert seulement pour lire ces fichiers et vérifier que Winamax est fermé.'),
+      h('div.actions', {}, h('button.fort', { onclick: () => moteur.relieWinamax() }, 'Relier Winamax')), autre];
+  }
+  return [h('p', {}, a.souci === 'absent' ? 'Aucun dossier d’historique trouvé. Joue une main sur Winamax, ou indique le dossier.'
+    : a.souci === 'refus' ? `Une partie du dossier n’a pas pu être lue (${a.detail}).`
+      : a.lu ? `Relié à Winamax : ${fmt(a.fichiers, 0)} fichiers de tournoi, vérifiés à ${new Date(a.lu).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}.` : 'Relié à Winamax. Première lecture en cours.'),
+  a.aveugle && h('div.alerte', {}, 'L’app n’arrive pas à voir si Winamax est ouvert. Ferme-la avant de jouer.'), autre];
+}
 function import_() {
   const t = h('textarea', { rows: 4, id: 'colle', placeholder: 'Winamax Poker - Tournament …' });
   const bureau = !matchMedia('(pointer: coarse)').matches;
-  return [
-    h('div.actions', {}, choixFichiers({ accept: '.txt,text/plain' }, 'Choisir des fichiers', !bureau), bureau && choixFichiers({ webkitdirectory: true }, 'Choisir le dossier « history »', true)),
-    h('details', {}, h('summary', {}, 'Où sont mes fichiers sur le Mac ?'),
-      h('ol', {}, h('li', {}, 'Sur le Mac, ouvre cette même page dans Safari ou Chrome, avec ton compte Claude.'),
-        h('li', {}, 'Touche « Choisir le dossier », puis tape Cmd + Maj + G et colle ce chemin :', h('br'), h('code', {}, CHEMIN_MAC), ' ', h('button.lien', { onclick: () => navigator.clipboard.writeText(CHEMIN_MAC).then(() => dire('Chemin copié'), () => dire('Copie refusée, recopie-le à la main')) }, 'Copier')),
-        h('li', {}, 'Ouvre le dossier à ton pseudo, puis choisis « history ».'), h('li', {}, 'Tes mains apparaissent ici, sur le téléphone aussi.')),
-      h('p.petit.doux', {}, 'Si ce dossier n’existe pas, essaie « Documents », puis « Winamax Poker », puis « accounts » : l’emplacement change selon la version. Tu peux aussi envoyer les fichiers .txt au téléphone par AirDrop.')),
-    h('details', {}, h('summary', {}, 'Coller un historique'), h('label', {}, 'Texte de l’historique', t), h('p', {}, h('button', { onclick: () => moteur.colle(t.value) }, 'Ajouter'))),
+  return [liaison(),
+    h('details', {}, h('summary', {}, 'Ajouter des fichiers à la main'),
+      h('div.actions', {}, choixFichiers({ accept: '.txt,text/plain' }, 'Choisir des fichiers'), bureau && choixFichiers({ webkitdirectory: true }, 'Choisir le dossier « history »')),
+      h('p.petit', {}, 'Sur Mac, dans la fenêtre de choix, tape Cmd + Maj + G et colle ce chemin, puis ouvre le dossier à ton pseudo :', h('br'), h('code', {}, CHEMIN_MAC), ' ', h('button.lien', { onclick: () => navigator.clipboard.writeText(CHEMIN_MAC).then(() => dire('Chemin copié'), () => dire('Copie refusée, recopie-le à la main')) }, 'Copier')),
+      h('p.petit.doux', {}, 'Sur une ancienne version, c’est « Documents », « Winamax Poker », « accounts ».'),
+      h('label', {}, 'Ou colle le texte d’un historique', t), h('p', {}, h('button', { onclick: () => moteur.colle(t.value) }, 'Ajouter ce texte'))),
   ];
 }
-function bandeau() {
+/** `discret` : ne montre que les transferts en cours. */
+function bandeau(discret) {
   const e = h('div.etat', { role: 'status' });
   const peint = () => {
     if (!e.isConnected && e.dataset.vu) return document.removeEventListener('etat', peint);
     e.dataset.vu = '1';
     const s = moteur.etat, n = s.actives.size;
+    e.hidden = !!discret && !s.avance;
     e.replaceChildren(
-      h('span', {}, s.exemple ? 'Tournoi d’exemple, joueurs fictifs.' : s.pause ? 'Calculs en pause.' : n ? `Calcul de ${n} main${n > 1 ? 's' : ''}. Garde la page ouverte.` : 'Calculs à jour.',
+      h('span', {}, s.exemple ? 'Tournoi d’exemple, joueurs fictifs.' : s.avance ? `${s.avance.quoi} : ${fmt(s.avance.fait, 0)} sur ${fmt(s.avance.total, 0)}.` : s.pause ? 'Calculs en pause.' : n ? `Calcul de ${n} main${n > 1 ? 's' : ''}. Garde la page ouverte.` : 'Rien à calculer pour l’instant.',
         { pleine: ' Espace en ligne plein : tes données restent sur cet appareil.', erreur: ' Synchro interrompue : tes données restent sur cet appareil.', absente: ' Pas de synchro ici : tes données restent sur cet appareil.' }[s.synchro] || ''),
       ...(s.exemple ? [] : [h('button', { onclick: () => moteur.pause(!s.pause) }, s.pause ? 'Reprendre' : 'Pause')]));
   };
@@ -41,8 +80,8 @@ PAGES.tournois = async (a, moi) => {
   const t = await api('tournois');
   if (!t.length) {
     return [h('h1', {}, 'Revois tes tournois Winamax'),
-      h('p', {}, 'Donne-lui tes historiques : le solver rejoue chaque main et te montre ce que la théorie aurait fait, avec les primes et l’ICM.'),
-      import_(), h('p', {}, h('button.lien', { onclick: () => moteur.exemple() }, 'Voir un exemple d’abord')),
+      h('p', {}, 'Le solver rejoue chaque main et te montre ce que la théorie aurait fait, avec les primes et l’ICM.'),
+      bandeau(true), import_(), h('p', {}, h('button.lien', { onclick: () => moteur.exemple() }, 'Voir un exemple d’abord')),
       h('div.alerte', {}, 'À utiliser après tes parties, jamais pendant. Un tournoi n’est analysé qu’une fois terminé.')];
   }
   const v = await tournoisBase(a, moi);
@@ -60,3 +99,7 @@ PAGES.reglages = async () => {
     h('div.actions', {}, h('button', { onclick: () => { sur.hidden = false; } }, 'Effacer mes données'), sur),
     h('h2', {}, 'Règles d’utilisation'), h('p', {}, 'Le règlement de Winamax interdit les solvers pendant le jeu, y compris sur un autre appareil. Cette page ne voit pas si Winamax est ouvert : ferme-la avant de jouer.')];
 };
+// Dans l'app sur ordinateur, rien ne s'affiche tant que Winamax est ouvert
+for (const [k, f] of Object.entries(PAGES)) {
+  PAGES[k] = async (...a) => moteur.etat.verrou ? [h('h1', {}, 'Winamax est ouvert'), h('p', {}, 'Labo Poker se met en pause pendant que tu joues : leur règlement interdit les solvers. Il reprendra tout seul quand tu auras quitté Winamax, et lira tes nouveaux tournois.')] : f(...a);
+}

@@ -76,9 +76,12 @@ fn traite(chemin: &str, corps: Value) -> Result<Value, String> {
                 #[derive(Deserialize)]
                 struct D {
                     textes: Vec<(String, String)>,
+                    /// D'autres textes suivent : le regroupement attendra le dernier envoi
+                    #[serde(default)]
+                    suite: bool,
                 }
                 let d: D = lit(corps)?;
-                Ok(json!(m.ajoute_textes(d.textes)))
+                Ok(json!(m.ajoute_textes(d.textes, d.suite)))
             }
             "retire" => {
                 // historiques dont le nom commence ainsi (tournoi d'exemple)

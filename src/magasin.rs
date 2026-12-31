@@ -98,13 +98,15 @@ impl Magasin {
     }
 
     /// Lit des historiques fournis par leur contenu. Renvoie le nombre de mains nouvelles.
-    pub fn ajoute_textes(&mut self, textes: Vec<(String, String)>) -> usize {
+    pub fn ajoute_textes(&mut self, textes: Vec<(String, String)>, suite: bool) -> usize {
         let avant = self.index.len();
         for (nom, t) in textes {
             let t = t.trim_start_matches('\u{feff}');
             self.par_fichier.insert(PathBuf::from(nom), (lire_mains(t), resumes(t)));
         }
-        self.regroupe();
+        if !suite {
+            self.regroupe();
+        }
         self.index.len() - avant.min(self.index.len())
     }
 

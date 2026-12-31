@@ -95,9 +95,10 @@ function demandeCle() {
 const bientot = (moi, page, arg, ms = 4000) => { clearTimeout(minuteur); minuteur = setTimeout(() => { if (moi === jeton) affiche(page, arg, moi); }, ms); };
 
 // ---------- tournois ----------
+let tournoisVus = 60;
 PAGES.tournois = async (_, moi) => {
   const [t, etat] = await Promise.all([api('tournois'), api('etat')]);
-  if (etat.en_cours || t.some((x) => x.analysees < x.mains)) bientot(moi, 'tournois', '', 6000);
+  if (etat.en_cours || !window.moteur && t.some((x) => x.analysees < x.mains)) bientot(moi, 'tournois', '', 6000);
   if (!t.length) {
     return [h('h1', {}, 'Aucun tournoi trouvé'),
       h('p', {}, etat.dossiers.length ? 'Les dossiers suivants ne contiennent pas encore d’historique de tournoi :' : 'Le dossier d’historique de Winamax n’a pas été trouvé sur ce PC. Indique-le dans les réglages.'),
@@ -105,11 +106,12 @@ PAGES.tournois = async (_, moi) => {
   }
   return [h('h1', {}, 'Tes tournois'),
     h('p.doux', {}, `${fmt(etat.analysees, 0)} mains analysées sur ${fmt(etat.mains, 0)}`, etat.en_cours ? '. Calcul en cours.' : '.'),
-    h('div.liste', {}, t.map((x) => h('a.ligne', { href: '#/tournoi/' + encodeURIComponent(x.id) },
+    h('div.liste', {}, t.slice(0, tournoisVus).map((x) => h('a.ligne', { href: '#/tournoi/' + encodeURIComponent(x.id) },
       h('h3', {}, x.nom),
       h('div.droite.num', {}, x.analysees ? [h('b', {}, fmt(x.perte)), ' bb perdues'] : h('span.doux', {}, !x.sixmax ? 'pas en 6-max' : x.termine ? 'à analyser' : 'pas terminé')),
       h('div.doux.petit', {}, jour(x.date), x.buyin ? ` · ${fmt(x.buyin, 2)} €` : '', x.place ? ` · ${x.place}e sur ${fmt(x.inscrits, 0)}` : '', (x.gain || x.primes) ? ` · ${fmt(x.gain + x.primes, 2)} € gagnés` : ''),
-      h('div.droite.doux.petit.num', {}, x.analysees + x.echecs < x.mains ? `${x.analysees}/${x.mains} mains` : `${x.mains} mains, ${x.erreurs} erreur${x.erreurs > 1 ? 's' : ''}`))))];
+      h('div.droite.doux.petit.num', {}, x.analysees + x.echecs < x.mains ? `${x.analysees}/${x.mains} mains` : `${x.mains} mains, ${x.erreurs} erreur${x.erreurs > 1 ? 's' : ''}`)))),
+    t.length > tournoisVus && h('p', {}, h('button', { onclick: () => { tournoisVus += 200; route(); } }, `Voir les ${fmt(t.length - tournoisVus, 0)} tournois plus anciens`))];
 };
 
 let filtre = 'erreurs';

@@ -64,51 +64,128 @@
   const empreinte = async (t) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].slice(0, 12).map((x) => x.toString(16).padStart(2, '0')).join('');
 
   // ---------- état ----------
-  const etat = { fini: 0, actives: new Map(), pause: false, synchro: 'attente', exemple: false, erreur: '' };
+  const etat = { fini: 0, actives: new Map(), pause: false, synchro: 'attente', exemple: false, avance: null, verrou: false, app: null };
   try { etat.pause = localStorage.getItem('pause') === '1'; } catch { /* sans mémoire locale */ }
-  const textes = new Map(); // nom -> contenu
+  const textes = new Map(); // nom -> { v: empreinte, l: longueur, t: contenu si l'appareil ne sait pas le garder }
+  const analyses = new Map(); // main -> { c, p: passe, t: tournoi, a: contenu si l'appareil ne sait pas le garder }
   let reglages = { corrections: {}, structure: null, jours_auto: 30 };
   /** Les analyses dépendent des corrections saisies : elles portent leur marque. */
   const marque = (tid) => JSON.stringify(reglages.corrections[tid] || null);
+  const dors = (ms) => new Promise((r) => setTimeout(r, ms));
+  const tranches = (l, n) => Array.from({ length: Math.ceil(l.length / n) }, (_, i) => l.slice(i * n, (i + 1) * n));
+  const avance = (quoi, fait, total) => { etat.avance = fait < total ? { quoi, fait, total } : null; peint(); };
+  const surListe = () => /^(tournois)?$/.test(lieu()) && !document.activeElement?.matches('input, textarea');
 
-  async function recoitAnalyses(liste) { // [{ c, a }]
+  async function recoitAnalyses(liste, garde) { // [{ c, a }]
     if (!liste.length) return;
     const t = await dem('index', liste.map((x) => x.a.main));
-    const v = liste.filter((x, i) => t[i] && x.c === marque(t[i])).map((x) => x.a);
+    const b = garde && await base, v = [];
+    liste.forEach((x, i) => {
+      const m = x.a.main, k = analyses.get(m);
+      if (garde && !(k && k.c === x.c && k.p >= x.a.passe)) range('analyses', m, x);
+      if (t[i] && x.c === marque(t[i])) { v.push(x.a); analyses.set(m, { c: x.c, p: x.a.passe, t: t[i], a: garde && !b ? x.a : null }); }
+    });
     if (v.length) await dem('restaure', v);
   }
-  const relitAnalyses = async () => recoitAnalyses(await local('analyses', 'readonly', (s) => s.getAll()) || []);
-
-  // ---------- espace privé en ligne ----------
-  let nuage = null, file = Promise.resolve();
-  const enFile = (f) => { file = file.then(f).catch((e) => { etat.synchro = e && e.code === 'quota_exceeded' ? 'pleine' : 'erreur'; peint(); }); return file; };
-  const TAILLE = 170000;
-  async function envoieTexte(nom, t) {
-    if (!nuage) return;
-    const id = 'h-' + await empreinte(nom), v = await empreinte(t), z = await tasse(t), nb = Math.ceil(z.length / TAILLE);
-    for (let k = 0; k < nb; k++) await nuage.textes.doc(`${id}-${k}`).set({ nom, v, k, nb, z: z.slice(k * TAILLE, (k + 1) * TAILLE) });
-  }
-  let lot = [], delai = null;
-  function envoieAnalyse(a, t, date) {
-    if (!nuage) return;
-    lot.push({ a, t, c: marque(t), date });
-    clearTimeout(delai);
-    if (lot.length >= 10) videLot(); else delai = setTimeout(videLot, 15000);
-  }
-  function videLot() {
-    clearTimeout(delai);
-    const par = new Map();
-    for (const x of lot) { const k = x.t + x.c; par.set(k, [...(par.get(k) || []), x]); }
-    lot = [];
-    for (const v of par.values()) {
-      const t = v[0].t;
-      enFile(async () => {
-        const z = await tasse(JSON.stringify(v.map((x) => x.a)));
-        await nuage.analyses.doc(`a-${t}-${crypto.randomUUID().slice(0, 13)}`).set({ t, c: v[0].c, date: v[0].date, z });
-      });
+  /** Parcourt une table locale par morceaux, pour ne pas tout charger d'un coup. */
+  async function parcourt(table, f) {
+    const cles = await local(table, 'readonly', (s) => s.getAllKeys()) || [];
+    for (const c of tranches(cles, 200)) {
+      const v = await local(table, 'readonly', (s) => s.getAll(IDBKeyRange.bound(c[0], c.at(-1)))) || [];
+      if (v.length === c.length) await f(c, v);
     }
   }
-  const envoieReglages = () => nuage && enFile(() => nuage.divers.doc('reglages').set({ json: JSON.stringify(reglages) }));
+  const relitAnalyses = () => parcourt('analyses', (_, v) => recoitAnalyses(v));
+
+  // ---------- espace privé en ligne ----------
+  // « paquets » : un petit sommaire par envoi, suivi en direct. « contenu » : les données, lues à la demande.
+  let nuage = null, file = Promise.resolve();
+  const enFile = (f) => { file = file.then(f).catch((e) => { etat.synchro = e && e.code === 'quota_exceeded' ? 'pleine' : 'erreur'; etat.avance = null; peint(); }); return file; };
+  const TAILLE = 170000;
+  async function essaie(f) {
+    for (let n = 0; ; n++) {
+      try { return await f(); } catch (e) {
+        if (n >= 5 || !['resource_exhausted', 'unavailable'].includes(e?.code)) throw e;
+        await dors(1000 * 2 ** n * (0.7 + 0.6 * Math.random()));
+      }
+    }
+  }
+  const textesEnLigne = new Map(), analysesEnLigne = new Map(), paquets = new Set();
+  const noteEnLigne = (m) => {
+    if (m.genre === 't') for (const [nom, v, l] of m.noms) { if (!(textesEnLigne.get(nom)?.l > l)) textesEnLigne.set(nom, { v, l }); }
+    else for (const [id, p] of m.mains) { const k = id + m.c; if (!(analysesEnLigne.get(k) > p)) analysesEnLigne.set(k, p); }
+  };
+  async function envoiePaquet(meta, donnees) {
+    const id = 'p-' + crypto.randomUUID().slice(0, 18), z = await tasse(JSON.stringify(donnees)), nb = Math.ceil(z.length / TAILLE);
+    for (let k = 0; k < nb; k++) await essaie(() => nuage.contenu.doc(`${id}-${k}`).set({ z: z.slice(k * TAILLE, (k + 1) * TAILLE) }));
+    paquets.add(id);
+    await essaie(() => nuage.paquets.doc(id).set({ ...meta, nb })); // en dernier : un sommaire ne décrit que du complet
+    noteEnLigne(meta);
+  }
+  async function ouvrePaquet(id, nb) {
+    let z = '';
+    for (let k = 0; k < nb; k++) {
+      const s = await essaie(() => nuage.contenu.doc(`${id}-${k}`).get());
+      if (!s.exists) return null;
+      z += s.data().z;
+    }
+    return JSON.parse(await deplie(z));
+  }
+
+  /** Envoie ce que cet appareil est seul à connaître. */
+  let sommaireLu = false, delai = null;
+  function pousseBientot(ms) { if (!delai) delai = setTimeout(() => { delai = null; pousse(); }, ms); }
+  function pousse() {
+    if (!nuage || !sommaireLu) return;
+    return enFile(async () => {
+      const noms = [...textes].filter(([n, x]) => !n.startsWith(EXEMPLE) && textesEnLigne.get(n)?.v !== x.v && !(textesEnLigne.get(n)?.l > x.l)).map(([n]) => n).sort().reverse();
+      let lot = [], poids = 0, fait = 0;
+      const part = async () => {
+        if (!lot.length) return;
+        await envoiePaquet({ genre: 't', noms: lot.map(([n]) => [n, textes.get(n).v, textes.get(n).l]) }, lot);
+        fait += lot.length; lot = []; poids = 0;
+        avance('Envoi vers tes autres appareils', fait, noms.length);
+      };
+      for (const n of noms) {
+        const x = textes.get(n), t = x && (x.t ?? await local('textes', 'readonly', (s) => s.get(n)));
+        if (!t) continue;
+        lot.push([n, t]); poids += t.length;
+        if (lot.length >= 40 || poids > 1.5e6) await part();
+      }
+      await part();
+      const par = new Map();
+      for (const [id, x] of analyses) if (x.c === marque(x.t) && !(analysesEnLigne.get(id + x.c) >= x.p)) par.set(x.t, [...(par.get(x.t) || []), id]);
+      for (const [t, l] of par) for (const ids of tranches(l, 60)) {
+        const v = [];
+        for (const id of ids) { const a = analyses.get(id)?.a || (await local('analyses', 'readonly', (s) => s.get(id)))?.a; if (a) v.push(a); }
+        if (v.length) await envoiePaquet({ genre: 'a', t, c: marque(t), mains: v.map((a) => [a.main, a.passe]) }, v);
+      }
+      if (etat.synchro !== 'ok') { etat.synchro = 'ok'; peint(); }
+    });
+  }
+  const envoieReglages = () => nuage && enFile(() => essaie(() => nuage.divers.doc('reglages').set({ json: JSON.stringify(reglages) })));
+
+  /** Récupère les paquets qui apportent quelque chose à cet appareil, les plus récents d'abord. */
+  async function recoit(nouveaux) {
+    const utiles = nouveaux.filter(({ m }) => m.genre === 't' ? m.noms.some(([n, , l]) => !(textes.get(n)?.l >= l))
+      : m.mains.some(([id, p]) => { const k = analyses.get(id); return !(k && k.c === m.c && k.p >= p); }));
+    const T = utiles.filter((x) => x.m.genre === 't').sort((a, b) => (a.m.noms[0][0] < b.m.noms[0][0] ? 1 : -1)), A = utiles.filter((x) => x.m.genre === 'a');
+    let fait = 0;
+    for (const { id, m } of T) {
+      const v = await ouvrePaquet(id, m.nb);
+      if (v) await prendTextes(v.filter(([n, t]) => !(textes.get(n)?.l >= t.length)), false); else paquets.delete(id);
+      avance('Réception de tes tournois', ++fait, T.length);
+      if (surListe() && fait === 1) route();
+    }
+    if (T.length) await relitAnalyses();
+    fait = 0;
+    for (const { id, m } of A) {
+      const v = await ouvrePaquet(id, m.nb);
+      if (v) await recoitAnalyses(v.map((a) => ({ c: m.c, a })), true); else paquets.delete(id);
+      avance('Réception des analyses', ++fait, A.length);
+    }
+    if (utiles.length && surListe()) route();
+  }
 
   async function appliqueReglages(r) {
     const avant = reglages;
@@ -120,108 +197,218 @@
   }
 
   /** Oublie tout sur cet appareil. */
+  let effaceVu = 0;
   async function vide(quand) {
-    for (const x of etat.actives.values()) { x.jetee = true; x.fil?.ferme(); }
-    etat.actives.clear();
+    effaceVu = quand;
+    arreteCalculs();
+    delie();
     for (const t of ['textes', 'analyses', 'divers']) await local(t, 'readwrite', (s) => s.clear());
     await range('divers', 'efface', quand);
-    textes.clear(); versions.clear(); etat.exemple = false;
+    textes.clear(); analyses.clear(); textesEnLigne.clear(); analysesEnLigne.clear(); etat.exemple = false;
     await dem('retire', '');
     for (const tournoi of Object.keys(reglages.corrections)) await dem('corrections', { tournoi, corrections: {} });
     reglages = { ...reglages, corrections: {} };
   }
 
-  const versions = new Map();
   async function relie() {
     const [db, user] = await Promise.all([window.claude?.use?.('db'), window.claude?.use?.('user')]).catch(() => []);
     const id = db && user ? await user.id() : null;
     if (!id) { etat.synchro = 'absente'; return peint(); }
     const sous = (n) => db.collection(`data/users/${id}/lists/${n}`);
-    nuage = { textes: sous('textes'), analyses: sous('analyses'), divers: sous('divers') };
+    nuage = { paquets: sous('paquets'), contenu: sous('contenu'), divers: sous('divers') };
     const ko = (e) => { etat.synchro = e.code === 'quota_exceeded' ? 'pleine' : 'erreur'; peint(); };
-    const connus = new Set();
-    const eff = await nuage.divers.doc('efface').get().catch(() => null);
-    if (eff?.exists && eff.data().quand > (await local('divers', 'readonly', (s) => s.get('efface')) || 0) && textes.size && !etat.exemple) { await vide(eff.data().quand); route(); }
+    effaceVu = Math.max(effaceVu, await local('divers', 'readonly', (s) => s.get('efface')) || 0);
+    const voitEfface = async (s) => {
+      if (!s?.exists || !(s.data().quand > effaceVu)) return;
+      const q = effaceVu = s.data().quand;
+      if (textes.size && !etat.exemple) { await vide(q); route(); } else range('divers', 'efface', q);
+    };
+    await voitEfface(await nuage.divers.doc('efface').get().catch(() => null));
     // Réglages d'abord : ils conditionnent les analyses acceptées
     const premier = await nuage.divers.doc('reglages').get().catch(() => null);
     if (premier?.exists) { await appliqueReglages(JSON.parse(premier.data().json)); range('divers', 'reglages', reglages); }
+    nuage.divers.doc('efface').onSnapshot((s) => { if (!s.metadata.hasPendingWrites) enFile(() => voitEfface(s)); }, ko);
     nuage.divers.doc('reglages').onSnapshot((s) => {
       if (!s.exists || s.metadata.hasPendingWrites) return;
       const j = s.data().json;
       if (j !== JSON.stringify(reglages)) enFile(async () => { await appliqueReglages(JSON.parse(j)); range('divers', 'reglages', reglages); planifie(); });
     }, ko);
-    let premierLot = true;
-    nuage.textes.onSnapshot((s) => {
-      if (s.metadata.fromCache && premierLot) return;
-      const envoyer = premierLot;
-      premierLot = false;
-      enFile(async () => {
-        const par = new Map();
-        for (const d of s.docs) { const x = d.data(); par.set(x.nom, [...(par.get(x.nom) || []), x]); }
-        const v = [];
-        for (const [nom, p] of par) {
-          const m = p.filter((x) => x.v === p[0].v);
-          if (m.length !== p[0].nb || versions.get(nom) === p[0].v) continue;
-          versions.set(nom, p[0].v);
-          const t = await deplie(m.sort((a, b) => a.k - b.k).map((x) => x.z).join(''));
-          if ((textes.get(nom) || '').length < t.length) v.push([nom, t]);
-        }
-        if (v.length) { await prendTextes(v, false); await relitAnalyses(); if (/^(tournois)?$/.test(lieu()) && !document.activeElement?.matches('input, textarea')) route(); }
-        etat.synchro = 'ok';
-        // ce que cet appareil est seul à connaître
-        if (envoyer) for (const [nom, t] of textes) if (!nom.startsWith(EXEMPLE) && !par.has(nom)) await envoieTexte(nom, t);
-        analysesEnLigne(connus, ko);
-        planifie(); peint();
-      });
-    }, ko);
-  }
-  let abonne = false;
-  function analysesEnLigne(connus, ko) {
-    if (abonne) return;
-    abonne = true;
-    nuage.analyses.where('date', '>=', Date.now() / 1000 - 120 * 86400).onSnapshot((s) => {
-      const n = s.docs.filter((d) => !connus.has(d.id));
-      n.forEach((d) => connus.add(d.id));
-      if (n.length) enFile(async () => {
-        for (const d of n) {
-          const { c, z } = d.data(), l = JSON.parse(await deplie(z));
-          await recoitAnalyses(l.map((a) => ({ c, a })));
-          for (const a of l) range('analyses', a.main, { c, a });
-        }
-        peint();
-      });
+    nuage.paquets.onSnapshot((s) => {
+      const n = s.docs.filter((d) => !paquets.has(d.id)).map((d) => ({ id: d.id, m: d.data() }));
+      n.forEach((x) => { paquets.add(x.id); noteEnLigne(x.m); });
+      if (n.length) enFile(() => recoit(n));
+      if (!s.metadata.fromCache && !sommaireLu) {
+        sommaireLu = true;
+        enFile(() => { etat.synchro = 'ok'; });
+        pousse();
+      }
+      if (n.length) enFile(() => { planifie(); peint(); });
     }, ko);
   }
 
   // ---------- historiques ----------
   async function prendTextes(liste, envoyer = true) {
+    if (!liste.length) return 0;
     if (etat.exemple && liste.some(([n]) => !n.startsWith(EXEMPLE))) { etat.exemple = false; await dem('retire', EXEMPLE); }
-    const n = await dem('ajoute', { textes: liste });
-    for (const [nom, t] of liste) {
-      textes.set(nom, t);
-      if (nom.startsWith(EXEMPLE)) continue;
-      range('textes', nom, t);
-      if (envoyer) enFile(() => envoieTexte(nom, t));
+    const b = await base, l = tranches(liste, 100);
+    let n = 0;
+    for (let k = 0; k < l.length; k++) {
+      n = await dem('ajoute', { textes: l[k], suite: k + 1 < l.length });
+      for (const [nom, t] of l[k]) {
+        textes.set(nom, { v: await empreinte(t), l: t.length, t: b ? null : t });
+        if (!nom.startsWith(EXEMPLE)) range('textes', nom, t);
+      }
     }
+    if (envoyer) pousseBientot(4000);
     return n;
   }
   const decode = (o) => { try { return new TextDecoder('utf-8', { fatal: true }).decode(o); } catch { return new TextDecoder('windows-1252').decode(o); } };
+  const UTILE = /Winamax Poker - Tournament/;
+  const change = async (nom, t) => UTILE.test(t) && textes.get(nom)?.v !== await empreinte(t);
   async function importe(fichiers) {
-    const recents = [...fichiers].filter((f) => /\.txt$/i.test(f.name)).sort((a, b) => b.lastModified - a.lastModified).slice(0, 400);
-    if (!recents.length) return dire('Aucun fichier .txt dans cette sélection');
-    dire('Lecture de ' + recents.length + ' fichiers…');
-    const v = [];
-    for (const f of recents) {
-      const t = decode(await f.arrayBuffer());
-      if (/Winamax Poker - Tournament/.test(t) && textes.get(f.name) !== t) v.push([f.name, t]);
+    const l = [...fichiers].filter((f) => /\.txt$/i.test(f.name)).sort((a, b) => b.lastModified - a.lastModified);
+    if (!l.length) return dire('Aucun fichier .txt dans cette sélection');
+    let n = 0, lus = 0;
+    for (const lot of tranches(l, 100)) {
+      const v = [];
+      for (const f of lot) { const t = decode(await f.arrayBuffer()); if (await change(f.name, t)) v.push([f.name, t]); }
+      n += await prendTextes(v);
+      avance('Lecture des fichiers', lus += lot.length, l.length);
     }
-    if (!v.length) return dire('Aucun nouveau tournoi Winamax dans ces fichiers');
-    fini(await prendTextes(v));
+    fini(n);
   }
-  function fini(n) { dire(n ? `${n} main${n > 1 ? 's' : ''} ajoutée${n > 1 ? 's' : ''}` : 'Aucune nouvelle main dans ces fichiers'); planifie(); va('#/tournois'); route(); }
+  function fini(n) { dire(n ? `${n} main${n > 1 ? 's' : ''} ajoutée${n > 1 ? 's' : ''}` : 'Aucune nouvelle main de tournoi dans ces fichiers'); planifie(); va('#/tournois'); route(); }
   async function colle(t) {
-    if (!/Winamax Poker - Tournament/.test(t)) return dire('Ce texte ne ressemble pas à un historique de tournoi Winamax');
+    if (!UTILE.test(t)) return dire('Ce texte ne ressemble pas à un historique de tournoi Winamax');
     fini(await prendTextes([['colle-' + await empreinte(t) + '.txt', t]]));
+  }
+
+  // ---------- app sur ordinateur : lecture directe du dossier de Winamax ----------
+  // L'app ne fait que lister et lire les .txt des dossiers « history », et regarder si Winamax tourne.
+  const RACINES = {
+    darwin: ['~/Library/Application Support/winamax/documents/accounts', '~/Documents/Winamax Poker/accounts'],
+    win32: ['~/AppData/Roaming/winamax/documents/accounts', '~/Documents/Winamax Poker/accounts'],
+  };
+  let bureau = null, plateforme = '', tour = null, lecture = false, vus = {};
+  async function ouvreBureau() {
+    const d = await Promise.resolve(window.claude?.use?.('desktop')).catch(() => null);
+    if (!d?.fs) {
+      const etatApp = await d?.install?.state().catch(() => 'unavailable');
+      etat.app = etatApp && etatApp !== 'unavailable' ? { installe: etatApp, demande: () => d.install[etatApp === 'installed' && d.install.open ? 'open' : 'request']() } : null;
+      return peint();
+    }
+    bureau = d;
+    d.app.dock.setIcon(icone()).catch(() => {});
+    plateforme = await d.os.platform().catch(() => 'darwin');
+    vus = await local('divers', 'readonly', (s) => s.get('vus')) || {};
+    etat.app = { relie: false, fichiers: 0, lu: 0, souci: '', chemin: await local('divers', 'readonly', (s) => s.get('chemin')) || '' };
+    const deja = await local('divers', 'readonly', (s) => s.get('relie'));
+    if (deja && await d.permissions.state('full-access').catch(() => '') === 'granted') demarreLecture(); else if (surListe()) route();
+  }
+  function icone() {
+    const c = document.createElement('canvas'), g = c.getContext('2d');
+    c.width = c.height = 256;
+    g.fillStyle = '#0f3d33'; g.beginPath(); g.roundRect(8, 8, 240, 240, 54); g.fill();
+    g.fillStyle = '#f4f4f2'; g.beginPath();
+    g.moveTo(128, 48); g.bezierCurveTo(150, 90, 206, 112, 206, 150); g.bezierCurveTo(206, 186, 162, 194, 140, 168);
+    g.lineTo(154, 208); g.lineTo(102, 208); g.lineTo(116, 168); g.bezierCurveTo(94, 194, 50, 186, 50, 150); g.bezierCurveTo(50, 112, 106, 90, 128, 48); g.fill();
+    return c.toDataURL('image/png');
+  }
+  /** À appeler depuis un clic : c'est là que l'autorisation est demandée. */
+  async function relieWinamax(chemin) {
+    if (chemin !== undefined) { etat.app.chemin = chemin.trim(); await range('divers', 'chemin', etat.app.chemin); }
+    const p = await bureau.permissions.request(['full-access']).catch(() => ({}));
+    if (p['full-access'] === 'denied') { await bureau.permissions.manage().catch(() => {}); if (await bureau.permissions.state('full-access').catch(() => '') !== 'granted') return dire('Sans cette autorisation, l’app ne peut pas lire le dossier'); }
+    else if (p['full-access'] !== 'granted') return dire('Autorisation non accordée');
+    await range('divers', 'relie', true);
+    demarreLecture();
+  }
+  function demarreLecture() {
+    etat.app.relie = true;
+    clearInterval(tour);
+    let n = 0;
+    const pas = async () => { if (await surveille()) return; if (n++ % 12 === 0) lit(); };
+    tour = setInterval(pas, 5000);
+    pas(); route();
+  }
+  function delie() { clearInterval(tour); tour = null; vus = {}; if (etat.app && 'relie' in etat.app) Object.assign(etat.app, { relie: false, fichiers: 0, lu: 0 }); }
+  /** Jamais en même temps que Winamax : tout s'arrête tant que leur logiciel est ouvert. */
+  async function surveille() {
+    let ouvert = false;
+    try {
+      const r = await bureau.childProcess.exec(plateforme === 'win32' ? 'tasklist /fo csv /nh' : 'ps -axo comm=', { timeout: 4000 });
+      ouvert = /winamax/i.test(r.stdout);
+      etat.app.aveugle = !r.stdout;
+    } catch { etat.app.aveugle = true; }
+    if (ouvert !== etat.verrou) {
+      etat.verrou = ouvert;
+      if (ouvert) arreteCalculs(); else { setTimeout(lit, 2000); planifie(); }
+      route();
+    }
+    return ouvert;
+  }
+  async function listeHistoriques() {
+    const f = bureau.fs, trouve = new Map();
+    const dossier = async (d, reste) => {
+      for (const e of await f.readdir(d)) {
+        if (e.isDirectory && reste) await dossier(d + '/' + e.name, reste - 1);
+        else if (e.isFile && /\.txt$/i.test(e.name)) trouve.set(e.name, d + '/' + e.name);
+      }
+    };
+    let souci = '', vu = false;
+    if (etat.app.chemin) { await dossier(etat.app.chemin, 3); return { trouve, vu: true, souci }; }
+    for (const r of RACINES[plateforme] || RACINES.darwin) {
+      try {
+        if (!await f.exists(r)) continue;
+        for (const compte of await f.readdir(r)) {
+          const h = `${r}/${compte.name}/history`;
+          if (compte.isDirectory && await f.exists(h)) { vu = true; await dossier(h, 1); }
+        }
+      } catch (e) { souci = e.message; }
+    }
+    return { trouve, vu, souci };
+  }
+  async function lit() {
+    if (lecture || !etat.app?.relie || etat.verrou) return;
+    lecture = true;
+    const moi = tour;
+    let nouvelles = 0;
+    try {
+      const { trouve, vu, souci } = await listeHistoriques();
+      etat.app.souci = souci ? 'refus' : vu ? '' : 'absent';
+      etat.app.detail = souci;
+      const noms = [...trouve.keys()].sort().reverse();
+      // Un tournoi fini ne change plus : on ne revérifie que les fichiers inconnus ou récents
+      const connu = (n) => vus[n] && (vus[n].hors || textes.has(n));
+      const suspects = noms.filter((n, i) => i < 40 || !connu(n) || Date.now() - vus[n].m < 2 * 86400e3);
+      let fait = 0, touche = false;
+      for (const lot of tranches(suspects, 60)) {
+        if (moi !== tour || etat.verrou) return;
+        const v = [];
+        await Promise.all(lot.map(async (n) => {
+          try {
+            const s = await bureau.fs.stat(trouve.get(n));
+            if (connu(n) && vus[n].m === s.mtimeMs && vus[n].s === s.size) return;
+            const t = decode(await bureau.fs.readFile(trouve.get(n))), utile = UTILE.test(t);
+            if (utile && await change(n, t)) v.push([n, t]);
+            vus[n] = { m: s.mtimeMs, s: s.size, hors: !utile };
+            touche = true;
+          } catch (e) { etat.app.souci = 'refus'; etat.app.detail = e.message; }
+        }));
+        if (moi !== tour) return;
+        nouvelles += await prendTextes(v);
+        fait += lot.length;
+        if (v.length || etat.avance) avance('Lecture de Winamax', fait, suspects.length);
+        if (v.length && fait <= 60) { if (surListe()) route(); planifie(); }
+      }
+      if (touche) range('divers', 'vus', vus);
+      etat.app.fichiers = noms.filter((n) => vus[n] && !vus[n].hors).length;
+      etat.app.lu = Date.now();
+    } catch (e) { if (etat.app) { etat.app.souci = /ENOENT/.test(e.message) ? 'absent' : 'refus'; etat.app.detail = e.message; } } finally {
+      lecture = false; etat.avance = null; peint();
+      if (nouvelles) { dire(`${nouvelles} mains récupérées depuis Winamax`); if (surListe()) route(); planifie(); }
+      else if (etat.app?.souci && surListe()) route();
+    }
   }
 
   // ---------- calculs ----------
@@ -237,7 +424,7 @@
     } catch { veille = null; }
   }
   async function planifie() {
-    if (enCours || etat.pause || !donnees) return;
+    if (enCours || etat.pause || etat.verrou || !donnees) return;
     enCours = true;
     try {
       const sauf = [...etat.actives.keys()];
@@ -264,8 +451,10 @@
         await dem('restaure', [a]);
         etat.fini++;
         if (!etat.exemple) {
-          range('analyses', a.main, { c: marque(t.tournoi.id), a });
-          envoieAnalyse(a, t.tournoi.id, t.tournoi.mains[0].date);
+          const c = marque(t.tournoi.id);
+          range('analyses', a.main, { c, a });
+          analyses.set(a.main, { c, p: a.passe, t: t.tournoi.id, a: await base ? null : a });
+          pousseBientot(20000);
         }
       }
     } catch (e) {
@@ -278,11 +467,14 @@
     if (f) { if (f.morte || t.lourde || f.mo > 150 || etat.pause) f.ferme(); else libres.push(f); }
     planifie();
   }
+  function arreteCalculs() {
+    for (const [id, x] of etat.actives) { x.jetee = true; x.fil?.ferme(); etat.actives.delete(id); }
+    if (donnees) dem('en_cours', null);
+  }
   function pause(oui) {
     etat.pause = oui;
     try { localStorage.setItem('pause', oui ? '1' : '0'); } catch { /* sans mémoire locale */ }
-    if (oui) for (const [id, x] of etat.actives) { x.jetee = true; x.fil?.ferme(); etat.actives.delete(id); }
-    if (oui && donnees) dem('en_cours', null);
+    if (oui) arreteCalculs();
     route(); planifie();
   }
 
@@ -299,7 +491,8 @@
       if (chemin === 'reglages' && corps) { Object.assign(reglages, corps); range('divers', 'reglages', reglages); envoieReglages(); planifie(); }
       return r;
     },
-    importe, colle, pause, etat, fils: FILS,
+    importe, colle, pause, etat, relieWinamax,
+    ouvreDossier: () => bureau?.shell.showItemInFolder(etat.app.chemin || RACINES[plateforme][0]).catch(() => {}),
     async exemple() {
       const e = await (await fetch('exemple.json')).json();
       etat.exemple = true;
@@ -310,13 +503,13 @@
     async efface() {
       const quand = Date.now();
       if (nuage) {
-        clearTimeout(delai); lot = [];
+        clearTimeout(delai); delai = null; effaceVu = quand;
         await file;
         try {
-          for (const c of ['textes', 'analyses', 'divers']) for (const d of (await nuage[c].get()).docs) await nuage[c].doc(d.id).delete();
-          // les autres appareils effacent aussi leur copie à leur prochaine ouverture
+          for (const c of ['paquets', 'contenu', 'divers']) for (const d of (await essaie(() => nuage[c].get())).docs) await essaie(() => nuage[c].doc(d.id).delete());
+          // les autres appareils effacent aussi leur copie
           await nuage.divers.doc('efface').set({ quand });
-        } catch { return dire('Effacement en ligne impossible pour l’instant : rien n’a été supprimé ici, réessaie'); }
+        } catch { return dire('Effacement en ligne incomplet. Réessaie dans un moment'); }
       }
       await vide(quand);
       dire('Tes données sont effacées'); va('#/tournois'); route();
@@ -331,14 +524,20 @@
       donnees = await fil();
       const r = await local('divers', 'readonly', (s) => s.get('reglages'));
       if (r) await appliqueReglages(r);
-      const noms = await local('textes', 'readonly', (s) => s.getAllKeys()) || [], vals = await local('textes', 'readonly', (s) => s.getAll()) || [];
-      if (noms.length) { noms.forEach((n, i) => textes.set(n, vals[i])); await dem('ajoute', { textes: noms.map((n, i) => [n, vals[i]]) }); }
+      const total = (await local('textes', 'readonly', (t) => t.count())) || 0;
+      let lus = 0;
+      await parcourt('textes', async (noms, vals) => {
+        lus += noms.length;
+        await dem('ajoute', { textes: noms.map((n, i) => [n, vals[i]]), suite: lus < total });
+        for (let i = 0; i < noms.length; i++) textes.set(noms[i], { v: await empreinte(vals[i]), l: vals[i].length });
+      });
       await relitAnalyses();
       if (document.readyState === 'loading') await new Promise((r) => addEventListener('DOMContentLoaded', r, { once: true }));
       pret();
       route();
       planifie();
       relie();
+      ouvreBureau();
     } catch (e) {
       document.querySelector('#page').textContent = 'Le moteur n’a pas pu démarrer sur cet appareil (' + (e.message || e) + '). Il faut iOS 16.4 ou plus récent.';
     }

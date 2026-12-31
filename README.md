@@ -63,6 +63,8 @@ AGPL-3.0, comme `postflop-solver` (Wataru Inariba), copié dans `vendor/` avec d
 
 `outils/page.sh` assemble dans `dist/page` une page web où le solver tourne dans le navigateur (WebAssembly, iOS 16.4 ou plus récent) : aucun ordinateur à laisser allumé. On y dépose les fichiers d'historique ; ils sont gardés sur l'appareil et, si l'hébergeur le propose (`claude.use("db")`), dans un espace privé partagé entre les appareils.
 
+Installée comme app depuis l'app Claude pour ordinateur (`claude.use("desktop")`), la page lit elle-même les dossiers « history » de Winamax, au démarrage puis chaque minute. Elle ne fait que lister et lire les `.txt`, et lancer `ps -axo comm=` pour savoir si Winamax est ouvert ; dans ce cas, tout s'arrête et rien ne s'affiche. Aucune connexion au compte Winamax.
+
 Différences avec la version ordinateur :
 
 - au flop, seule une partie des combos est résolue pour tenir en mémoire : les écarts d'environ 0,1 bb ne sont pas significatifs, et les verdicts en tiennent compte ;

@@ -159,6 +159,8 @@ pub struct Solver {
     chemin: Vec<usize>, // nœuds de décision le long de la ligne jouée
     etat_final: Option<Etat>,
     pub iterations: usize,
+    /// Stratégies imposées : (nœud, joueur, fréquences, action jouée)
+    verrous: Vec<(usize, usize, Vec<f32>, usize)>,
 }
 
 type Valeurs = Vec<[f32; N]>;
@@ -227,6 +229,7 @@ impl Solver {
             chemin: vec![],
             etat_final: None,
             iterations: 0,
+            verrous: vec![],
         };
         // Les premiers folds de la ligne n'influencent pas la suite : on démarre après eux.
         let mut i = 0;
@@ -558,7 +561,7 @@ impl Solver {
                 let rang = adv.iter().filter(|&&q| rang_postflop(n, q) < rang_postflop(n, p)).count();
                 let position = rang as f64 / adv.len() as f64; // 1 = dernier à parler
                 let spr = effectif / pot;
-                ctx.push(Contexte::new(spr, position as f32, e.relanceur == p && e.nb_relances > 0));
+                ctx.push(Contexte::new(spr, position as f32));
                 // Part non linéaire (prime, ICM) des jetons qui partiront au milieu postflop.
                 // En pur jetons cette correction est nulle.
                 if vivants.len() == 2 && couches.len() == 1 {
@@ -643,6 +646,10 @@ impl Solver {
             }
             // À plusieurs : couches imbriquées
             let kp = v.len() - 2;
+            let moy = t.flop.as_ref().map_or(0.0, |ctx| {
+                let autres = t.vivants.iter().enumerate().filter(|&(_, &q)| q != p);
+                autres.map(|(z, &q)| ctx[z].bonus_moyen(&r[q].pi)).sum::<f32>() / (t.vivants.len() - 1) as f32
+            });
             let mut duels = [0.0f32; MAX_J];
             for i in 0..N {
                 if d[i] <= 0.0 {
@@ -660,7 +667,7 @@ impl Solver {
                     }
                     let mut q = if k == 0 { 1.0 } else { eq_multi(&duels[..k]) };
                     if let (Some(ctx), 0) = (&t.flop, w) {
-                        q = ctx[rang].part_multi(q, i, t.vivants.len());
+                        q = ctx[rang].part_multi(q, i, t.vivants.len(), moy);
                     }
                     let q = q.max(prec);
                     u += (q - prec) * v[w];
@@ -674,6 +681,9 @@ impl Solver {
     }
 
     fn strategie_courante(&self, id: usize, na: usize, moyenne: bool) -> Vec<f32> {
+        if let Some(v) = self.verrous.iter().find(|v| v.0 == id) {
+            return v.2.clone();
+        }
         let d = unsafe { &*self.donnees[id].0.get() };
         let src = if moyenne { &d.cumul } else { &d.regrets };
         let mut s = vec![0.0f32; na * N];
@@ -697,7 +707,12 @@ impl Solver {
         };
         let na = acts.len();
         let sigma = self.strategie_courante(id, na, !matches!(mode, Mode::Apprend(_)));
+        // Nœud verrouillé : seule la branche réellement jouée sert encore
+        let seule = self.verrous.iter().find(|v| v.0 == id).map(|v| v.3);
         let descend = |a: usize| {
+            if seule.is_some_and(|b| b != a) {
+                return vec![[0.0f32; N]; r.len()];
+            }
             let mut pi = [0.0f32; N];
             for i in 0..N {
                 pi[i] = r[joueur].pi[i] * sigma[a * N + i];
@@ -793,6 +808,52 @@ impl Solver {
         self.iterations += iterations;
     }
 
+    /// Résout puis renvoie les décisions de la ligne jouée. Quand quelqu'un a fait une action que la
+    /// théorie ne joue (presque) jamais, l'équilibre ne dit rien de fiable sur la suite : on lui
+    /// attribue la range la plus plausible, on la fige et on résout de nouveau pour les suivants.
+    ///
+    /// `observe` : seules les décisions de ce joueur seront lues (rien à refaire après la dernière).
+    pub fn resout_ligne(&mut self, iterations: usize, observe: Option<usize>) -> Vec<Decision> {
+        self.resout(iterations);
+        let mut v = self.decisions();
+        let fin = observe.map_or(v.len(), |h| v.iter().rposition(|d| d.joueur == h).map_or(0, |k| k + 1));
+        let mut k = 0;
+        while k + 1 < fin {
+            let d = &v[k];
+            if let Some(a) = d.jouee.filter(|&a| action_rare(&d.range, &d.strategie[a])) {
+                let r = range_apres(&d.range, &d.acts, &d.strategie, &d.ev, a);
+                let mut sigma = vec![0.0f32; d.acts.len() * N];
+                for i in 0..N {
+                    let f = if d.range[i] > 1e-6 { (r[i] / d.range[i]).min(1.0) } else { 0.0 };
+                    let reste: f32 = (0..d.acts.len()).filter(|&b| b != a).map(|b| d.strategie[b][i]).sum();
+                    for b in 0..d.acts.len() {
+                        sigma[b * N + i] = if b == a {
+                            f
+                        } else if reste > 1e-6 {
+                            (1.0 - f) * d.strategie[b][i] / reste
+                        } else {
+                            (1.0 - f) / (d.acts.len() - 1).max(1) as f32
+                        };
+                    }
+                }
+                let id = self.chemin[self.chemin.len() - 1 - k];
+                self.verrous.push((id, d.joueur, sigma, a));
+                for c in &mut self.donnees {
+                    let c = c.0.get_mut();
+                    c.regrets.fill(0.0);
+                    c.cumul.fill(0.0);
+                }
+                self.iterations = 0;
+                self.resout(iterations);
+                let suite = self.decisions().split_off(k + 1);
+                v.truncate(k + 1);
+                v.extend(suite);
+            }
+            k += 1;
+        }
+        v
+    }
+
     /// Ce que chaque joueur gagnerait au mieux à dévier, en bb. Proche de 0 = équilibre.
     pub fn exploitabilite(&self) -> Vec<f64> {
         let p = self.portees_initiales();
@@ -802,6 +863,9 @@ impl Solver {
         let base = self.parcours(self.racine, &r, Mode::Moyenne, &vide);
         (0..self.cfg.n())
             .map(|q| {
+                if self.verrous.iter().any(|v| v.1 == q) {
+                    return 0.0; // stratégie imposée : l'écart n'a pas de sens
+                }
                 let v = self.parcours(self.racine, &r, Mode::MeilleureReponse(q), &vide);
                 (moy(&v[q]) - moy(&base[q])) / self.euro_par_bb(q)
             })
@@ -881,7 +945,7 @@ impl Solver {
         let mut ranges: Vec<Vec<f32>> = vec![vec![1.0; N]; self.cfg.n()];
         for d in decisions {
             let a = d.jouee?;
-            ranges[d.joueur] = range_apres(&ranges[d.joueur], &d.strategie, &d.ev, a);
+            ranges[d.joueur] = range_apres(&ranges[d.joueur], &d.acts, &d.strategie, &d.ev, a);
         }
         Some(Issue {
             ranges: self.vivants(e).into_iter().map(|p| (p, ranges[p].clone())).collect(),
@@ -890,26 +954,46 @@ impl Solver {
     }
 }
 
-/// Range après une action. Si la théorie ne joue presque jamais cette action, on suppose que le
-/// joueur l'a prise avec les mains pour lesquelles elle coûte le moins cher.
-pub fn range_apres(range: &[f32], strategie: &[Vec<f32>], ev: &[Vec<f32>], a: usize) -> Vec<f32> {
+/// Moins de 2 % de la range (ou de 4 combos) prend cette action.
+pub fn action_rare(range: &[f32], freq: &[f32]) -> bool {
     let c = |i: usize| combos_classe(i) as f32;
     let avant: f32 = (0..N).map(|i| range[i] * c(i)).sum();
-    let mut r: Vec<f32> = (0..N).map(|i| range[i] * strategie[a][i]).collect();
-    let apres: f32 = (0..N).map(|i| r[i] * c(i)).sum();
-    if apres < 0.02 * avant || apres < 4.0 {
-        let perte = |i: usize| ev.iter().map(|e| e[i]).fold(f32::MIN, f32::max) - ev[a][i];
-        let mut ordre: Vec<usize> = (0..N).filter(|&i| range[i] > 1e-3).collect();
-        ordre.sort_by(|&x, &y| perte(x).total_cmp(&perte(y)));
-        let (mut pris, cible) = (0.0, (0.12 * avant).max(20.0).min(avant));
-        r = vec![0.0; N];
-        for i in ordre {
-            if pris >= cible {
-                break;
-            }
-            r[i] = range[i];
-            pris += range[i] * c(i);
+    let apres: f32 = (0..N).map(|i| range[i] * freq[i] * c(i)).sum();
+    apres < 0.02 * avant || apres < 4.0
+}
+
+/// Range après une action. Si la théorie ne joue presque jamais cette action, les EV calculées à cet
+/// endroit ne valent rien (personne ne s'y prépare). On suppose alors que le joueur a pris des mains
+/// qu'il est raisonnable de jouer ici, classées selon ce que valent les actions que la théorie utilise :
+/// les meilleures pour une relance ou un tapis, un peu moins de très grosses mains pour un call.
+pub fn range_apres(range: &[f32], acts: &[Act], strategie: &[Vec<f32>], ev: &[Vec<f32>], a: usize) -> Vec<f32> {
+    let c = |i: usize| combos_classe(i) as f32;
+    if !action_rare(range, &strategie[a]) {
+        return (0..N).map(|i| range[i] * strategie[a][i]).collect();
+    }
+    let avant: f32 = (0..N).map(|i| range[i] * c(i)).sum();
+    let actives: Vec<usize> = (0..acts.len()).filter(|&b| acts[b] != Act::Fold).collect();
+    let mut fiables: Vec<usize> = actives.iter().copied().filter(|&b| !action_rare(range, &strategie[b])).collect();
+    if fiables.is_empty() {
+        fiables = actives.clone();
+    }
+    let force = |i: usize| fiables.iter().map(|&b| ev[b][i]).fold(f32::MIN, f32::max);
+    let joue: f32 = (0..N).map(|i| range[i] * c(i) * actives.iter().map(|&b| strategie[b][i]).sum::<f32>()).sum::<f32>() / avant.max(1e-9);
+    let (part, haut) = match acts[a] {
+        Act::AllIn(_) => ((joue * 0.6).clamp(0.05, 0.25), 1.0),
+        Act::Raise(_) => ((joue * 1.2).clamp(0.12, 0.45), 1.0),
+        _ => ((joue * 1.5).clamp(0.15, 0.60), 0.3),
+    };
+    let mut ordre: Vec<usize> = (0..N).filter(|&i| range[i] > 1e-3).collect();
+    ordre.sort_by(|&x, &y| force(y).total_cmp(&force(x)));
+    let (mut pris, cible) = (0.0, (part * avant).max(20.0).min(avant));
+    let mut r = vec![0.0; N];
+    for i in ordre {
+        if pris >= cible {
+            break;
         }
+        r[i] = range[i] * if pris < 0.15 * cible { haut } else { 1.0 };
+        pris += range[i] * c(i);
     }
     r
 }
@@ -925,6 +1009,24 @@ mod tests {
 
     fn k(s: &str) -> usize {
         (0..N).find(|&i| nom_classe(i) == s).unwrap()
+    }
+
+    /// Min-raise UTG à 10 bb : jamais joué par la théorie. Sans verrou, la BB répondrait au hasard.
+    #[test]
+    fn action_hors_theorie() {
+        let ligne = vec![Act::Raise(2.0), Act::Fold, Act::Fold, Act::Fold, Act::Fold, Act::Fold];
+        let cfg = Config { tapis: vec![10.0; 6], ligne, ..Default::default() };
+        let mut s = Solver::new(cfg, Arc::new(Modele::jetons(1.0, 0.5)));
+        let d = s.resout_ligne(150, None);
+        assert_eq!(s.verrous.len(), 1);
+        let bb = d.last().unwrap();
+        assert_eq!(bb.joueur, 5);
+        assert!(d[0].range.len() == N && bb.strategie[bb.acts.len() - 1][k("72o")] < 0.05);
+        let utg = range_apres(&d[0].range, &d[0].acts, &d[0].strategie, &d[0].ev, d[0].jouee.unwrap());
+        assert!(utg[k("AA")] > 0.9 && utg[k("72o")] == 0.0);
+        assert!(bb.strategie.last().unwrap()[k("AA")] + bb.strategie[1][k("AA")] > 0.99);
+        let jam = part_range(&bb.strategie[bb.acts.len() - 1]);
+        assert!(jam < 0.5, "{jam}");
     }
 
     /// Tête-à-tête, 10 bb sans ante : Nash publié (Sage / HoldemResources) : SB ~58 %, BB ~37 %.

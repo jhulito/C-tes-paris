@@ -1,1 +1,59 @@
-# C-tes-paris
+# Labo Poker
+
+Ton solver personnel pour les tournois 6-max de Winamax, surtout les Space KO. Il lit les tournois **terminés** enregistrés sur ton PC, rejoue tes décisions avec un solver et te dit ce que la théorie aurait préféré. Tu lis le résultat sur ton PC ou sur ton téléphone.
+
+> **Jamais pendant que tu joues.** Le règlement de Winamax classe les solvers et les outils ICM parmi les logiciels interdits et prévoit l'inspection des processus quand son logiciel est ouvert. Labo Poker refuse donc de démarrer si Winamax tourne et se ferme dès que tu l'ouvres. Il n'y a pas d'option pour l'éviter. N'utilise pas non plus le labo ou les ranges sur ton téléphone pendant une partie. En cas de doute, relis les conditions en vigueur ou écris à leur équipe intégrité.
+
+## Démarrer
+
+1. Ferme Winamax et lance `labo-poker.exe` sur le PC. Une page s'ouvre dans le navigateur.
+2. Windows peut afficher « Windows a protégé votre ordinateur », parce que le programme n'est pas signé : *Informations complémentaires*, puis *Exécuter quand même*. S'il demande l'accès au réseau, accepte pour les réseaux **privés** ; le téléphone en a besoin.
+3. Les historiques sont cherchés aux emplacements habituels de Winamax. S'il n'en trouve pas, colle le chemin du dossier `history` dans **Réglages**.
+4. Téléphone : sur le même Wi-Fi, scanne le QR code de l'onglet **Réglages**, puis « Ajouter à l'écran d'accueil ».
+
+Le PC doit être allumé avec Labo Poker lancé. Pour y accéder hors de chez toi, installe [Tailscale](https://tailscale.com) sur les deux appareils : l'adresse Tailscale du PC apparaît alors aussi dans Réglages. N'ouvre pas le port sur ta box, la liaison n'est pas chiffrée.
+
+## Ce que ça fait
+
+| Onglet | Contenu |
+|---|---|
+| Tournois | Chaque main, le coût de tes erreurs en bb, la solution avec sa grille 13×13 et une explication |
+| Bilan | Tes erreurs les plus coûteuses par type de situation, et ta progression |
+| Ranges | Le cadre préflop 6-max, de 10 à 100 bb : ouvrir, face à une ouverture, face à un 3-bet |
+| Labo | Invente un spot préflop (tapis, primes, joueurs restants) et résous-le |
+
+Pour chaque main, le calcul tient compte de la position, du tapis de chacun, de la prime de chaque joueur, de l'ICM (joueurs restants et places payées) et du niveau suivant s'il commence avant la prochaine main.
+
+## Comment c'est calculé
+
+- **Préflop** : un solver (Discounted CFR) résout chaque spot avec les vrais tapis. La valeur de « voir un flop » vient d'un modèle ajusté sur 84 flops résolus avec le solver postflop.
+- **Postflop en tête-à-tête** : [postflop-solver](https://github.com/b-inary/postflop-solver), modifié pour que les gains intègrent primes et ICM. Chaque rue est résolue à partir des ranges préflop. Si l'adversaire joue un coup que la théorie ne joue jamais, on lui attribue une range plausible et on résout de nouveau.
+- **ICM** : Malmuth-Harville, exact même à plusieurs milliers de joueurs.
+- **Space KO** : la prime tirée au sort vaut en moyenne la valeur du token. C'est donc cette valeur qui sert, avec la moitié gagnée tout de suite et l'autre ajoutée à ta tête.
+
+## Limites à connaître
+
+- **Pots à 3 joueurs ou plus après le flop** : estimation (équité et cote), pas une solution. L'écran le signale.
+- **Tailles de mise** : le solver en propose quelques-unes par rue, pas toutes.
+- **Paliers de gains** : l'historique ne les contient pas, ils sont estimés. Par défaut 15 % de payés et un gain minimal de 1,5 × la part prix. À corriger dans Réglages.
+- **Joueurs restants** : l'historique ne les donne pas non plus. Ils sont estimés entre le départ et ta place finale. Si tu les connais à un moment donné, touche « Corriger » sur la page d’une main.
+- **Format Space KO** : le lecteur est testé sur des tournois KO classiques. À confirmer avec tes vrais fichiers.
+- La théorie suppose des adversaires qui jouent bien. Elle ne cherche pas à exploiter les erreurs des tiens.
+
+## Pour développer
+
+```sh
+cargo run --release                     # l'application
+cargo test --release --lib              # les tests
+python3 tests/genere_tournoi.py /tmp/h 60 1   # faux Space KO pour essayer
+cargo run --release -- --dossier /tmp/h
+cargo build --release --target x86_64-pc-windows-gnu   # exe Windows depuis Linux (gcc-mingw-w64)
+```
+
+`cargo run --release --bin atelier -- …` régénère les données embarquées : `equites`, `calibre <csv>`, `ranges`, `position 20`. Augmente `VERSION` dans `src/analyse.rs` quand le moteur change : les mains déjà analysées seront recalculées.
+
+Tes données restent sur ton PC, dans `%APPDATA%\LaboPoker` (ou `~/.labo-poker`). Rien n'est envoyé ailleurs.
+
+## Licence
+
+AGPL-3.0, comme `postflop-solver` (Wataru Inariba), copié dans `vendor/` avec des modifications : table de gains par combinaison de tapis, EV absolues, correctifs de compilation. Les exemples de `tests/donnees` dérivent de [fpdb-3](https://github.com/jejellyroll-fr/fpdb-3), pseudos changés.

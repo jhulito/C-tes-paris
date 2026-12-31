@@ -51,14 +51,14 @@ fn main() {
                 s.resout(200);
                 let i = s.issue(&s.decisions()).unwrap();
                 let (btn, bbr) = (range_combos(&i.ranges[0].1), range_combos(&i.ranges[1].1));
-                for (f, n) in [("Ks7d2c", Finesse::Minimale), ("Ks7d2c", Finesse::Rapide), ("Ts9s5d", Finesse::Normale)] {
+                for (f, n) in [("Ks7d2c", Finesse::Rapide), ("Ks7d2c", Finesse::Minimale), ("Ks7d2c", Finesse::Eclair)] {
                     let p: Vec<u8> = (0..3).map(|k| lire_carte(&f[2 * k..2 * k + 2]).unwrap()).collect();
                     let d = Demande { plateau: &p, ranges: [&bbr, &btn], pot: 545, effectif: ((bb - 2.225) * 100.0) as i32, gains: None, ligne: &[], finesse: n, agresseur_oop: false };
                     let (mut j, _) = construit(&d).unwrap();
                     println!("{bb}bb {f} {n:?} Mo={:?}", (j.memory_usage().0 >> 20, j.memory_usage().1 >> 20));
                     if std::env::var("MEM").is_ok() { continue; }
                     let t = std::time::Instant::now();
-                    let e = resout(&mut j, 0.01, 200, 4 << 30, std::time::Duration::from_secs(600), &|| false, |_| {});
+                    let e = resout(&mut j, 0.02, 100, 4 << 30, std::time::Duration::from_secs(30), &|| false, |_| {});
                     println!("{bb}bb {f} {n:?} {:?} Mo={} {:?}", e, j.memory_usage().0 >> 20, t.elapsed());
                 }
             }
@@ -86,6 +86,35 @@ fn main() {
                 println!();
             }
             println!("ev {:.2?}", s.ev_joueurs());
+        }
+        Some("vitesse") => {
+            // iterations par seconde et convergence, avec ou sans compression 16 bits
+            use labo_poker::postflop::*;
+            use postflop_solver::*;
+            let bb: f64 = a[2].parse().unwrap();
+            let ligne = vec![Act::Fold, Act::Fold, Act::Fold, Act::Raise(2.1), Act::Fold, Act::Call(2.1)];
+            let mut s = Solver::new(Config { tapis: vec![bb; 6], ligne, ..Default::default() }, Arc::new(Modele::jetons(1.0, 0.5)));
+            s.resout(100);
+            let i = s.issue(&s.decisions()).unwrap();
+            let (btn, bbr) = (range_combos(&i.ranges[0].1), range_combos(&i.ranges[1].1));
+            let p: Vec<u8> = ["Ks", "7d", "2c"].iter().map(|x| lire_carte(x).unwrap()).collect();
+            for comp in [false, true] {
+                let d = Demande { plateau: &p, ranges: [&bbr, &btn], pot: 545, effectif: ((bb - 2.225) * 100.0) as i32, gains: None, ligne: &[], finesse: Finesse::Eclair, agresseur_oop: false };
+                let (mut j, _) = construit(&d).unwrap();
+                j.allocate_memory(comp);
+                let t = std::time::Instant::now();
+                for k in 0..40 {
+                    solve_step(&j, k);
+                    if k % 10 == 9 { println!("comp {comp} it {} {:?} expl {:.4}", k + 1, t.elapsed(), compute_exploitability(&j) / 545.0); }
+                }
+            }
+        }
+        Some("position") => {
+            // valeurs de `tournoi::EV_POSITION`
+            let bb: f64 = a[2].parse().unwrap();
+            let mut s = Solver::new(Config { tapis: vec![bb; 6], ligne: vec![Act::Fold], ..Default::default() }, Arc::new(Modele::jetons(1.0, 0.5)));
+            s.resout(500);
+            println!("{:.3?}", s.ev_joueurs());
         }
         Some("lire") => {
             for f in &a[2..] {
@@ -124,7 +153,12 @@ fn main() {
             }
         }
         Some("calibre") => calibre(&a[2]),
-        _ => eprintln!("usage : atelier equites | rfi <bb> <iterations>"),
+        Some("ranges") => {
+            let c = ranges();
+            std::fs::write("data/ranges.json", serde_json::to_string(&c).unwrap()).unwrap();
+            println!("{} charts", c.len());
+        }
+        _ => eprintln!("usage : atelier equites | calibre <csv> | ranges | rfi <bb> <iterations> | spot | lire | main | chrono"),
     }
 }
 
@@ -251,4 +285,66 @@ fn freq_tapis(j: &mut postflop_solver::PostFlopGame, n: usize, graine: u64) -> f
         }
     }
     nb as f64 / n as f64
+}
+
+/// Charts de référence : jetons purs, tapis égaux, ante 12,5 %, 6 joueurs.
+fn ranges() -> std::collections::BTreeMap<String, labo_poker::references::Chart> {
+    use labo_poker::analyse::{coder, nom_act};
+    use labo_poker::references::*;
+    use rayon::prelude::*;
+    let chart = |d: &Decision, tapis: bool| {
+        // mains jamais arrivées jusqu'ici : laissées vides
+        let ici = |i: usize, f: f32| if d.range[i] > 0.05 { f } else { 0.0 };
+        let (actions, genres) = d.acts.iter().map(|a| nom_act(a)).map(|(n, g)| (n, g.to_string())).unzip();
+        Chart { actions, genres, grille: d.strategie.iter().map(|s| coder(&s.iter().enumerate().map(|(i, &f)| ici(i, f)).collect::<Vec<_>>())).collect(), tapis }
+    };
+    let solve = |prof: u32, ligne: Vec<Act>| {
+        let mut s = Solver::new(Config { tapis: vec![prof as f64; 6], ligne, ..Default::default() }, Arc::new(Modele::jetons(1.0, 0.5)));
+        s.resout(600);
+        let e = s.exploitabilite().iter().fold(0.0f64, |a, &b| a.max(b));
+        if e > 0.02 {
+            eprintln!("précision faible : {prof} bb, {e:.3} bb");
+        }
+        s
+    };
+    // relance « normale » si la théorie s'en sert vraiment, sinon tapis
+    let relance = |d: &Decision| {
+        let k = d.acts.iter().position(|a| matches!(a, Act::Raise(_)));
+        let k = k.filter(|&k| !action_rare(&d.range, &d.strategie[k])).unwrap_or(d.acts.len() - 1);
+        d.acts[k]
+    };
+    PROFONDEURS
+        .par_iter()
+        .flat_map(|&prof| (0..5usize).into_par_iter().map(move |o| (prof, o)))
+        .flat_map_iter(|(prof, o)| {
+            let mut v = vec![];
+            let mut base = vec![Act::Fold; o + 1];
+            let s = solve(prof, base.clone());
+            let d = s.decisions().pop().unwrap();
+            assert_eq!(d.joueur, o);
+            v.push((format!("{prof}/rfi/{}", POS[o]), chart(&d, false)));
+            base[o] = relance(&d);
+            let mut l = base.clone();
+            l.resize(6, Act::Fold);
+            let s = solve(prof, l);
+            for d in s.decisions().iter().filter(|d| d.joueur > o) {
+                let r = d.joueur;
+                v.push((format!("{prof}/vs_open/{}/{}", POS[r], POS[o]), chart(d, matches!(base[o], Act::AllIn(_)))));
+                let mut l = base.clone();
+                l.resize(r, Act::Fold);
+                let contre = relance(d);
+                if !matches!(contre, Act::Raise(_) | Act::AllIn(_)) {
+                    continue; // personne ne relance ici (ouverture à tapis : payer ou jeter)
+                }
+                l.push(contre);
+                l.resize(6, Act::Fold);
+                l.push(Act::Fold);
+                let s = solve(prof, l);
+                let d3 = s.decisions();
+                let d3 = d3.iter().rev().find(|x| x.joueur == o).unwrap();
+                v.push((format!("{prof}/vs_3bet/{}/{}", POS[o], POS[r]), chart(d3, matches!(contre, Act::AllIn(_)))));
+            }
+            v
+        })
+        .collect()
 }

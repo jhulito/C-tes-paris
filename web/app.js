@@ -176,7 +176,7 @@ PAGES.main = async (id, moi) => {
     h('div.histo', {}, Object.keys(nomRue).map((r) => {
       const g = m.gestes.filter((x) => x.rue === r);
       return g.length > 0 && h('div', {}, h('b', {}, nomRue[r]), nb[r] && [cartes(m.plateau.slice(...nb[r])), ' '], g.map((x, n) => [n > 0 && ', ', h('span' + (x.joueur === m.heros ? '.moi' : ''), {}, `${pos[x.joueur]} ${verbe(x)}`)]));
-    }), h('div', {}, h('b', {}, 'Résultat'), `${signe(d.resultat)} bb`)),
+    }), h('div', {}, h('b', {}, 'Résultat'), ` ${signe(d.resultat)} bb`)),
     !d.termine && h('div.alerte', {}, 'Tournoi en cours : analyse bloquée jusqu’à la fin.'),
     a?.alertes.map((x) => h('div.alerte', {}, x)),
     d.echec && h('div.alerte', {}, 'Main non analysée : ' + d.echec),
@@ -268,7 +268,8 @@ PAGES.ranges = async (arg) => {
     seg([['rfi', 'Ouvrir'], ['vs_open', 'Face à une ouverture'], ['vs_3bet', 'Face à un 3-bet']], type, (t) => valide(t, moi, lui)),
     h('p.petit.doux', {}, 'Ta position'), seg(moiListe.map((p) => [p, p]), moi, (p) => valide(type, p, lui)),
     type !== 'rfi' && [h('p.petit.doux', {}, type === 'vs_open' ? 'Celui qui ouvre' : 'Celui qui 3-bet'), seg(POS.filter((q) => dispo(type, moi, q)).map((p) => [p, p]), lui, (p) => valide(type, moi, p))],
-    c ? [grille(c.actions, c.genres, c.grille, null, null), h('p.num', {}, c.actions.map((n, i) => `${n} ${pct(total(c.grille[i]))}`).join(' · '))] : h('p', {}, 'Pas de chart pour ce spot.')];
+    c?.tapis && h('p.petit', {}, 'À cette profondeur, la théorie fait tapis directement : la range ci-dessous répond à un tapis.'),
+    c ? [grille(c.actions, c.genres, c.grille, null, null), h('p.num', {}, c.actions.map((n, i) => `${n} ${pct(total(c.grille[i]) / c.grille.reduce((s, g) => s + total(g), 0))}`).join(' · '))] : h('p', {}, 'Pas de chart pour ce spot.')];
 };
 
 // ---------- labo ----------
@@ -322,7 +323,7 @@ PAGES.bilan = async () => {
   return [h('h1', {}, `${pct(bons / total)} de bonnes décisions`), h('p.doux', {}, `Sur ${fmt(total, 0)} décisions évaluées. Il reste ${fmt((b.verdicts.erreur || 0) + (b.verdicts.grosse_erreur || 0), 0)} erreurs nettes et ${fmt(b.verdicts.imprecision || 0, 0)} imprécisions.`),
     h('h2', {}, 'Ce qui te coûte le plus'),
     !b.fuites.length ? h('p.doux', {}, 'Aucune erreur notable pour l’instant.') : h('div.liste', {}, b.fuites.map((f) => h('div.ligne', {}, h('h3', {}, `${f.situation} : ${f.tendance}`), h('div.droite.num', {}, h('b', {}, `−${fmt(f.perte)} bb`)),
-      h('div.petit.doux', {}, `${f.erreurs} fois sur ${f.decisions} décisions de ce type`), h('div.droite.petit', {}, 'voir ', f.mains.slice(0, 3).map((m, i) => [i > 0 && ', ', h('a', { href: '#/main/' + encodeURIComponent(m) }, `main ${i + 1}`)]))))),
+      h('div.petit.doux', {}, `${f.erreurs} fois sur ${f.decisions} dans cette situation`), h('div.droite.petit', {}, 'voir ', f.mains.slice(0, 3).map((m, i) => [i > 0 && ', ', h('a', { href: '#/main/' + encodeURIComponent(m) }, `main ${i + 1}`)]))))),
     b.evolution.length > 1 && [h('h2', {}, 'bb perdues pour 100 mains, par tournoi'), h('div.barres', {}, b.evolution.slice(-60).map((e) => { const t = `${jour(e.date)}, ${e.nom} : ${fmt(e.perte_100)} bb pour 100 mains (${e.mains} mains)`; const f = () => { info.textContent = t; }; return h('button', { 'aria-label': t, onmouseenter: f, onfocus: f, onclick: f }, h('i', { style: `height:${Math.max(1, e.perte_100 / max * 100)}%` })); })), info]];
 };
 

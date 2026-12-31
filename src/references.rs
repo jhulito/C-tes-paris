@@ -14,6 +14,9 @@ pub struct Chart {
     pub genres: Vec<String>,
     /// Même codage que `analyse::Grille`
     pub grille: Vec<String>,
+    /// L'adversaire est à tapis (à cette profondeur la théorie n'ouvre plus autrement)
+    #[serde(default)]
+    pub tapis: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -32,7 +35,7 @@ pub fn charts() -> &'static BTreeMap<String, Chart> {
 pub const POS: [&str; 6] = ["UTG", "HJ", "CO", "BTN", "SB", "BB"];
 
 /// Clé d'un spot : `25/rfi/BTN`, `25/vs_open/BB/BTN`, `25/vs_3bet/BTN/BB`.
-pub fn cherche(n: usize, utile: f64, h: usize, relances: &[usize], limps: usize, classe: usize) -> Option<Vue> {
+pub fn cherche(n: usize, utile: f64, h: usize, relances: &[usize], limps: usize, a_tapis: bool, classe: usize) -> Option<Vue> {
     if limps > 0 || n < 3 {
         return None;
     }
@@ -45,12 +48,9 @@ pub fn cherche(n: usize, utile: f64, h: usize, relances: &[usize], limps: usize,
         _ => return None,
     };
     let cle = format!("{prof}/{spot}");
-    let c = charts().get(&cle)?;
+    let c = charts().get(&cle).filter(|c| c.tapis == a_tapis)?;
     debug_assert!(classe < NB_CLASSES);
-    Some(Vue {
-        profondeur: prof,
-        actions: c.actions.clone(),
-        freqs: c.grille.iter().map(|g| (g.as_bytes()[classe] - b'a') as f32 / 20.0).collect(),
-        cle,
-    })
+    let freqs: Vec<f32> = c.grille.iter().map(|g| (g.as_bytes()[classe] - b'a') as f32 / 20.0).collect();
+    // main absente de la range à ce stade : la chart ne dit rien
+    (freqs.iter().sum::<f32>() > 0.5).then(|| Vue { profondeur: prof, actions: c.actions.clone(), freqs, cle })
 }

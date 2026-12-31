@@ -275,8 +275,7 @@ pub fn labo(l: Labo) -> Rep {
     if s.nb_noeuds() > 60_000 {
         return Err((400, "situation trop grosse".into()));
     }
-    s.resout(400);
-    let d = s.decisions().into_iter().last().filter(|_| k > 0).ok_or((400, "le coup est déjà terminé".to_string()))?;
+    let d = s.resout_ligne(400, None).into_iter().last().filter(|_| k > 0).ok_or((400, "le coup est déjà terminé".to_string()))?;
     let tot = part_range(&d.range).max(1e-9);
     Ok(json!({
         "position": crate::analyse::positions(n)[d.joueur],

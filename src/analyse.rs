@@ -138,9 +138,10 @@ fn pct(x: f32) -> String {
     format!("{:.0} %", x * 100.0)
 }
 
-fn juge(perte: f32, freq: f32, pot: f32) -> Verdict {
-    let r = perte / pot.max(1.0);
-    if freq >= 0.15 && r < 0.05 || r <= 0.005 {
+/// `bruit` : imprécision du calcul en part du pot. Un écart plus petit ne prouve pas une erreur.
+fn juge(perte: f32, freq: f32, pot: f32, bruit: f32) -> Verdict {
+    let r = (perte / pot.max(1.0) - 0.5 * bruit).max(0.0);
+    if freq >= 0.15 && r < 0.05f32.max(1.5 * bruit) || r <= 0.005 {
         Verdict::Parfait
     } else if r <= 0.015 {
         Verdict::Correct
@@ -232,8 +233,13 @@ pub fn analyse(t: &Tournoi, m: &Main, cadre: &Cadre, corr: &Corrections, o: &Opt
     let iterations = if o.passe >= 2 { 800 } else { 300 };
     let lance = |cfg: Config, modele: Arc<Modele>| {
         let mut s = Solver::new(cfg, modele);
-        s.resout(iterations);
-        let d = s.decisions();
+        // arbres géants (pots limpés à plusieurs) : moins d'itérations, sans descendre sous 80
+        let it = iterations.min((iterations * 6000 / s.nb_noeuds().max(1)).max(80));
+        let t = std::time::Instant::now();
+        let d = s.resout_ligne(it, (!postflop).then_some(h));
+        if std::env::var_os("LABO_POKER_CHRONO").is_some() {
+            eprintln!("préflop : {} nœuds, {it} itérations, {:?}", s.nb_noeuds(), t.elapsed());
+        }
         (s, d)
     };
     let (solveur, dec) = lance(cfg.clone(), modele.clone());
@@ -321,7 +327,7 @@ fn infos(cadre: &Cadre, restants: Option<usize>, modele: &Modele, chrono: Chrono
     }
 }
 
-fn nom_act(a: &Act) -> (String, &'static str) {
+pub fn nom_act(a: &Act) -> (String, &'static str) {
     match a {
         Act::Fold => ("Fold".into(), "fold"),
         Act::Check => ("Check".into(), "check"),
@@ -364,16 +370,20 @@ fn vue_preflop(
         .collect();
     let meilleure = (0..na).max_by(|&a, &b| d.ev[a][k].total_cmp(&d.ev[b][k]))?;
     let perte = (d.ev[meilleure][k] - d.ev[jouee][k]).max(0.0);
-    let verdict = juge(perte, d.strategie[jouee][k], pot as f32);
+    let verdict = juge(perte, d.strategie[jouee][k], pot as f32, 0.0);
+    let perte = if verdict == Verdict::Parfait { 0.0 } else { perte }; // écart sous le bruit du calcul
 
     // Situation : qui a ouvert, qui a payé
     let relances: Vec<usize> = avant.iter().filter(|x| matches!(x.1, Act::Raise(_) | Act::AllIn(_))).map(|x| x.0).collect();
     let limps = avant.iter().filter(|x| matches!(x.1, Act::Call(_))).count();
+    // le premier à entrer a-t-il limpé ?
+    let limpe = avant.iter().find(|x| x.1 != Act::Fold).is_some_and(|x| matches!(x.1, Act::Call(_)));
     let pos = c.noms[h];
     let titre = match (relances.len(), limps) {
         (0, 0) => format!("Ouverture au {pos}"),
         (0, _) => format!("{pos} face à un limp"),
         (1, 0) => format!("{pos} face à l'ouverture {}", du(c.noms[relances[0]])),
+        (1, _) if limpe => format!("{pos} face à la relance {} après un limp", du(c.noms[relances[0]])),
         (1, _) => format!("{pos} face à l'ouverture {} et un call", du(c.noms[relances[0]])),
         (2, _) => format!("{pos} face au 3-bet {}", du(c.noms[relances[1]])),
         _ => format!("{pos} face à une surrelance"),
@@ -384,7 +394,7 @@ fn vue_preflop(
         let mut r = vec![1.0f32; 169];
         for x in decs.iter().filter(|x| x.joueur == q) {
             if let Some(a) = x.jouee {
-                r = range_apres(&r, &x.strategie, &x.ev, a);
+                r = range_apres(&r, &x.acts, &x.strategie, &x.ev, a);
             }
         }
         range_adv = Some(r);
@@ -404,7 +414,8 @@ fn vue_preflop(
 
     let vivants: Vec<usize> = (0..m.joueurs.len()).filter(|&q| !avant.iter().any(|x| x.0 == q && x.1 == Act::Fold)).collect();
     let utile = vivants.iter().filter(|&&q| q != h).map(|&q| c.cfg.tapis[q].min(c.cfg.tapis[h])).fold(0.0, f64::max);
-    let reference = references::cherche(m.joueurs.len(), utile, h, &relances, limps, k);
+    let a_tapis = matches!(avant.iter().rev().find(|x| !matches!(x.1, Act::Fold)), Some(x) if matches!(x.1, Act::AllIn(_)));
+    let reference = references::cherche(m.joueurs.len(), utile, h, &relances, limps, a_tapis, k);
 
     // Explications
     let mut textes = vec![];
@@ -634,6 +645,15 @@ fn nom_action(a: &Action, pot: f64, enjeu: f64, moi: f64) -> (String, String) {
     (n, g.into())
 }
 
+/// Fréquence supposée d'une action hors théorie selon le rang `q` de la main dans la range (1 = la meilleure).
+fn frequence_supposee(a: &Action, q: f32) -> f32 {
+    match a {
+        Action::Check => if q > 0.8 { 0.4 } else { 1.0 },
+        Action::Call => if q < 0.3 { 0.02 } else if q > 0.9 { 0.5 } else { 1.0 },
+        _ => ((q - 0.4) / 0.4).clamp(0.15, 1.0),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn rue_a_deux(
     c: &Contexte,
@@ -674,7 +694,7 @@ fn rue_a_deux(
     // (arbre, précision visée, itérations, mémoire souhaitée en Mo) : on prend le premier arbre
     // qui tient dans la mémoire souhaitée, le dernier sinon. Le temps de calcul suit la mémoire.
     let etapes: &[(Finesse, f32, u32, u64)] = match (rue, o.passe) {
-        (Rue::Flop, 1) => &[(Finesse::Rapide, 0.015, 120, 700), (Finesse::Minimale, 0.015, 120, 900), (Finesse::Eclair, 0.02, 120, 0)],
+        (Rue::Flop, 1) => &[(Finesse::Rapide, 0.02, 100, 500), (Finesse::Minimale, 0.02, 100, 700), (Finesse::Eclair, 0.02, 100, 0)],
         (Rue::Flop, _) => &[(Finesse::Normale, 0.004, 400, 4000), (Finesse::Rapide, 0.005, 400, 4000), (Finesse::Minimale, 0.008, 300, 0)],
         (_, 1) => &[(Finesse::Normale, 0.005, 200, 2000), (Finesse::Rapide, 0.01, 200, 0)],
         _ => &[(Finesse::Normale, 0.0025, 600, 4000), (Finesse::Rapide, 0.005, 300, 0)],
@@ -682,6 +702,7 @@ fn rue_a_deux(
     let budget = Duration::from_secs(if o.passe >= 2 { 600 } else { 60 });
     // Stratégies imposées aux nœuds où un joueur a dévié de la théorie : (position dans la ligne, ...)
     let mut verrous: Vec<(usize, Vec<f32>)> = vec![];
+    let max_verrous = if o.passe >= 2 { 3 } else if rue == Rue::Flop { 1 } else { 2 };
     let mut vues = 0; // décisions du héros déjà enregistrées sur cette rue
     'resolution: loop {
         let mut erreur = String::new();
@@ -701,6 +722,7 @@ fn rue_a_deux(
             if jeu.memory_usage().0 > souhait << 20 && n_etape + 1 < etapes.len() {
                 continue;
             }
+            let depart = std::time::Instant::now();
             let r = postflop::resout(&mut jeu, cible, iters, o.memoire_max, budget, o.stop, |jeu| {
                 for (k, s) in &verrous {
                     jeu.back_to_root();
@@ -714,6 +736,9 @@ fn rue_a_deux(
                 }
                 jeu.back_to_root();
             });
+            if std::env::var_os("LABO_POKER_CHRONO").is_some() {
+                eprintln!("{rue:?} : {finesse:?}, {} Mo, {} verrous, {:?}", jeu.memory_usage().0 >> 20, verrous.len(), depart.elapsed());
+            }
             match r {
                 Ok(p) => {
                     resolu = Some((jeu, traduite, p));
@@ -751,28 +776,29 @@ fn rue_a_deux(
             let tot: f32 = w.iter().sum();
             let f: f32 = (0..nh).map(|k| w[k] * strat[choix * nh + k]).sum::<f32>() / tot.max(1e-12);
             let suite = geste < derniere_heros;
-            if f < 0.015 && suite && verrous.len() < 3 && !verrous.iter().any(|v| v.0 == i) {
-                let ev = jeu.expected_values_detail(p);
-                let perte = |k: usize| (0..actions.len()).map(|b| ev[b * nh + k]).fold(f32::MIN, f32::max) - ev[choix * nh + k];
+            if f < 0.015 && suite && verrous.len() < max_verrous && !verrous.iter().any(|v| v.0 == i) {
+                // Les EV de cette action ne valent rien, faute de réponse adverse travaillée : on se
+                // fie à la force des mains. Mise ou relance : surtout les fortes, quelques bluffs.
+                // Call ou check : plutôt les moyennes, moins de très grosses.
+                let eq = jeu.equity(p);
                 let mut ordre: Vec<usize> = (0..nh).filter(|&k| w[k] > 1e-6 * tot).collect();
-                ordre.sort_by(|&x, &y| perte(x).total_cmp(&perte(y)));
+                ordre.sort_by(|&x, &y| eq[x].total_cmp(&eq[y]));
                 let mut s = strat.clone();
-                let mut impose = |k: usize| {
+                let mut impose = |k: usize, f: f32| {
+                    let autres = (1.0 - strat[choix * nh + k]).max(1e-6);
                     for b in 0..actions.len() {
-                        s[b * nh + k] = if b == choix { 1.0 } else { 0.0 };
+                        s[b * nh + k] = if b == choix { f } else { strat[b * nh + k] * (1.0 - f) / autres };
                     }
                 };
                 let mut pris = 0.0;
                 for k in ordre {
-                    if pris > 0.12 * tot {
-                        break;
-                    }
-                    impose(k);
+                    let q = (pris + 0.5 * w[k]) / tot;
                     pris += w[k];
+                    impose(k, frequence_supposee(a, q));
                 }
                 if j[p] == h {
                     if let Some(k) = jeu.private_cards(p).iter().position(|&(a, b)| index_combo(a, b) == moi) {
-                        impose(k);
+                        impose(k, 1.0);
                     }
                 }
                 verrous.push((i, s));
@@ -840,7 +866,8 @@ fn vue_postflop(
         .collect();
     let meilleure = (0..na).max_by(|&a, &b| choix[a].ev.total_cmp(&choix[b].ev)).unwrap();
     let perte = (choix[meilleure].ev - choix[jouee].ev).max(0.0);
-    let verdict = juge(perte, choix[jouee].freq, pot as f32);
+    let verdict = juge(perte, choix[jouee].freq, pot as f32, precision);
+    let perte = if verdict == Verdict::Parfait { 0.0 } else { perte };
     // Grilles agrégées par classe
     let mut par_classe = vec![vec![0.0f32; 169]; na];
     let mut masse = vec![0.0f32; 169];

@@ -175,8 +175,8 @@ impl Tournoi {
 }
 
 /// Espérance moyenne de chaque position, en bb par coup (solver, 6 joueurs, 20 bb, ante 12,5 %).
-/// Sert à anticiper le coup suivant : celui qui sera de grosse blinde y perdra en moyenne.
-const EV_POSITION: [f64; 6] = [0.0; 6];
+/// Régénéré par `atelier position 20`. Sert à anticiper le coup suivant : celui qui sera de grosse blinde y perdra en moyenne.
+const EV_POSITION: [f64; 6] = [0.060, 0.084, 0.117, 0.177, -0.157, -0.281];
 
 /// Coût attendu du prochain coup pour chaque joueur, en bb actuelles. Les blindes du niveau
 /// suivant s'appliquent si celui-ci démarre avant.

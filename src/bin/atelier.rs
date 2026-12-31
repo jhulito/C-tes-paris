@@ -257,7 +257,7 @@ fn main() {
                 if std::path::Path::new(&f).exists() { continue }
                 let c = Default::default();
                 let ecrit = |v: Vec<labo_poker::instinct::Exemple>| releve_csv(&f, &v);
-                let o = Options { apprend: Some(&ecrit), ..Options::new(9, 1500 << 20) };
+                let o = Options { apprend: Some(&ecrit), economie: Some(180), ..Options::new(9, 1500 << 20) };
                 let t0 = std::time::Instant::now();
                 match analyse(t, x, &t.cadre(&c, Default::default()), &c, &o) {
                     Ok(r) => println!("{}", serde_json::json!({"s": t0.elapsed().as_secs_f64(), "sien": sien, "d": r.decisions.iter().find(|d| d.rue == Rue::Flop), "id": x.id})),
@@ -298,7 +298,7 @@ fn main() {
                 let Ok(s) = construit(&q) else { continue };
                 let t0 = std::time::Instant::now();
                 let ecrit = |v: Vec<labo_poker::instinct::Exemple>| releve_csv(&a[4], &v);
-                let o = Options { apprend: Some(&ecrit), ..Options::new(9, 1500 << 20) };
+                let o = Options { apprend: Some(&ecrit), economie: Some(180), ..Options::new(9, 1500 << 20) };
                 let r = analyse(&s.tournoi, &s.main, &s.tournoi.cadre(&s.corrections, Default::default()), &s.corrections, &o);
                 fait += 1;
                 println!("{} {bb:.0} bb {:?} {:.0} s", q.plateau.concat(), r.map(|r| r.alertes), t0.elapsed().as_secs_f64());

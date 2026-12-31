@@ -104,7 +104,7 @@ pub struct Analyse {
 }
 
 pub struct Options<'a> {
-    /// 0 = réponse immédiate, 1 = première passe, 2 = approfondie
+    /// 0 = réponse immédiate, 1 = première passe, 2 = approfondie, 9 = leçon (atelier)
     pub passe: u8,
     pub memoire_max: u64,
     /// Appareil modeste (téléphone) : mémoire visée pour un arbre, en Mo. Au flop, on ne garde
@@ -244,7 +244,7 @@ pub fn analyse(t: &Tournoi, m: &Main, cadre: &Cadre, corr: &Corrections, o: &Opt
     };
     let c = Contexte { m, modele: modele.clone(), cfg: cfg.clone(), primes: primes.clone(), noms: positions(n) };
     let iterations = match o.passe {
-        0 => 150,
+        0 | 9 => 150,
         1 => 300,
         _ => 800,
     };
@@ -264,7 +264,7 @@ pub fn analyse(t: &Tournoi, m: &Main, cadre: &Cadre, corr: &Corrections, o: &Opt
         return Err("interrompu".into());
     }
     let special = modele.est_icm() || primes.iter().any(|&p| p > 0.0);
-    let dec_jetons = (special && o.passe > 0).then(|| {
+    let dec_jetons = (special && ![0, 9].contains(&o.passe)).then(|| {
         lance(Config { primes: vec![0.0; n], cout_futur: vec![0.0; n], ..cfg.clone() }, Arc::new(Modele::jetons(1.0, 0.5))).1
     });
 
@@ -730,7 +730,7 @@ fn rue_a_deux(
     let etapes: &[(Finesse, f32, u32, u64)] = match (rue, o.passe) {
         (Rue::Flop, 0) if instinct.is_some() => &[(Finesse::Normale, 0.004, 200, 0)],
         (Rue::Turn | Rue::River, 0) => &[(Finesse::Rapide, 0.015, 60, 0)],
-        (Rue::Flop, 9) => &[(Finesse::Eclair, 0.015, 80, 350), (Finesse::Survol, 0.015, 80, 0)],
+        (Rue::Flop, 9) => &[(Finesse::Survol, 0.03, 40, 0)],
         _ if o.economie.is_some() => &eco,
         (Rue::Flop, 1) => &[(Finesse::Rapide, 0.02, 100, 500), (Finesse::Minimale, 0.02, 100, 700), (Finesse::Eclair, 0.02, 100, 1100), (Finesse::Survol, 0.02, 100, 0)],
         (Rue::Flop, _) => &[(Finesse::Normale, 0.004, 400, 4000), (Finesse::Rapide, 0.005, 400, 4000), (Finesse::Minimale, 0.008, 300, 5000), (Finesse::Eclair, 0.008, 300, 6000), (Finesse::Survol, 0.01, 300, 0)],

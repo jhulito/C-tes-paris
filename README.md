@@ -63,7 +63,9 @@ AGPL-3.0, comme `postflop-solver` (Wataru Inariba), copié dans `vendor/` avec d
 
 `outils/page.sh` assemble dans `dist/page` une page web où le solver tourne dans le navigateur (WebAssembly, iOS 16.4 ou plus récent) : aucun ordinateur à laisser allumé. On y dépose les fichiers d'historique ; ils sont gardés sur l'appareil et, si l'hébergeur le propose (`claude.use("db")`), dans un espace privé partagé entre les appareils.
 
-Installée comme app depuis l'app Claude pour ordinateur (`claude.use("desktop")`), la page lit elle-même les dossiers « history » de Winamax, au démarrage puis chaque minute. Elle ne fait que lister et lire les `.txt`, et lancer `ps -axo comm=` pour savoir si Winamax est ouvert ; dans ce cas, tout s'arrête et rien ne s'affiche. Aucune connexion au compte Winamax.
+Installée comme app depuis l'app Claude pour ordinateur (`claude.use("desktop")`), la page lit elle-même les dossiers « history » de Winamax, au démarrage puis chaque minute. Elle ne fait que lister et lire les `.txt`, et lancer `ps -axo comm=` pour savoir si Winamax est ouvert ; dans ce cas, tout s'arrête et rien ne s'affiche. Aucune connexion au compte Winamax. Le bouton « Chercher dans tout l'ordinateur » lance une recherche (`find`) des fichiers `*_holdem_*.txt` dans le dossier personnel, sans rien modifier.
+
+Winamax n'enregistre sur l'ordinateur que les mains qui y sont jouées. Pour celles du téléphone, il faut demander l'historique depuis son compte sur winamax.fr ; le fichier reçu s'ajoute tel quel, même en `.zip`. Essayé avec 30 000 mains.
 
 Différences avec la version ordinateur :
 
@@ -75,4 +77,8 @@ Différences avec la version ordinateur :
 
 Résoudre un flop en entier demande une minute ou plus. Chaque main reçoit donc d'abord une réponse rapide : les enchères du flop sont résolues, et la suite (turn, river) est estimée par un modèle appris (`src/instinct.rs`). Le calcul complet passe ensuite et la remplace. Chaque flop résolu en entier donne une leçon qui s'ajoute au modèle, sur l'appareil puis entre les appareils.
 
-Mesuré sur 26 flops réels, contre un calcul complet allégé : avec 23 flops appris, la réponse rapide perdait 0,64 % du pot en moyenne ; avec 58, 0,41 %. Le modèle livré (`data/instinct.bin`) n'a vu que des flops tirés au hasard : `atelier ecole <graine> <nombre> <relevé.csv>`, puis `atelier apprend data/instinct.bin <relevés…>`.
+Le modèle connaît l'équité de la main, sa place dans sa range, la forme des deux ranges et la profondeur. Il ne sait donc pas tout : au-delà de quelques centaines de flops, en ajouter ne change plus rien de mesurable.
+
+Mesuré sur 45 décisions réelles, tenues à l'écart de l'apprentissage, contre un calcul complet : la réponse rapide perd en moyenne 0,5 % du pot (0,7 % avec la première version du modèle), et un calcul complet allégé 0,3 %. L'incertitude est du même ordre que l'écart entre deux versions voisines. Une mesure antérieure sur 26 flops, plus flatteuse, ne s'est pas confirmée.
+
+Le modèle livré (`data/instinct.bin`) n'a vu que des flops tirés au hasard : `atelier ecole <graine> <nombre> <relevé.csv>`, puis `atelier apprend data/instinct.bin <relevés…>`. Pour apprendre des flops de ses propres historiques : `INSTINCT=<savoir> atelier relit <historiques> <dossier> 0 1`, puis `atelier apprend`. Le résultat, en base 64 dans `tes-mains.json` (`{"z": "…"}`) à côté de la page, s'ajoute au modèle livré ; il n'a pas sa place dans le dépôt.

@@ -14,7 +14,7 @@ function liaison() {
   let cle = null;
   const peint = () => {
     if (!e.isConnected && cle !== null) return document.removeEventListener('etat', peint);
-    const a = moteur.etat.app, k = JSON.stringify(a && [a.installe, a.relie, a.souci, a.aveugle, a.fichiers, a.lu && Math.floor(a.lu / 60000)]);
+    const a = moteur.etat.app, k = JSON.stringify(a && [a.installe, a.relie, a.souci, a.aveugle, a.fichiers, a.cherche, a.lu && Math.floor(a.lu / 60000)]);
     if (k === cle || e.contains(document.activeElement) && document.activeElement.matches('input')) return;
     cle = k;
     e.replaceChildren(h('div', {}, contenuLiaison(a)));
@@ -45,14 +45,21 @@ function contenuLiaison(a) {
   return [h('p', {}, a.souci === 'absent' ? 'Aucun dossier d’historique trouvé. Joue une main sur Winamax, ou indique le dossier.'
     : a.souci === 'refus' ? `Une partie du dossier n’a pas pu être lue (${a.detail}).`
       : a.lu ? `Relié à Winamax : ${fmt(a.fichiers, 0)} fichiers de tournoi, vérifiés à ${new Date(a.lu).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}.` : 'Relié à Winamax. Première lecture en cours.'),
-  a.aveugle && h('div.alerte', {}, 'L’app n’arrive pas à voir si Winamax est ouvert. Ferme-la avant de jouer.'), autre];
+  a.aveugle && h('div.alerte', {}, 'L’app n’arrive pas à voir si Winamax est ouvert. Ferme-la avant de jouer.'),
+  h('div.actions', {}, h('button', { disabled: !!a.cherche, onclick: () => moteur.chercheAilleurs() }, a.cherche ? 'Recherche en cours…' : 'Chercher dans tout l’ordinateur')), autre];
 }
 function import_() {
   const t = h('textarea', { rows: 4, id: 'colle', placeholder: 'Winamax Poker - Tournament …' });
   const bureau = !matchMedia('(pointer: coarse)').matches;
   return [liaison(),
+    h('details', { id: 'annee' }, h('summary', {}, 'Il te manque des mains ? Demande-les à Winamax'),
+      h('p', {}, 'Ton ordinateur ne garde que les mains jouées dessus. Pour avoir aussi celles du téléphone, il faut demander ton historique à Winamax.'),
+      h('ol', {}, h('li', {}, 'Sur winamax.fr, connecte-toi et ouvre la page « Historique de mains » de ton compte.'),
+        h('li', {}, 'Choisis les tournois et une semaine, le maximum par demande. Commence par les plus récentes.'),
+        h('li', {}, 'Télécharge les fichiers reçus par mail et ajoute-les ici sans les ouvrir, un par un ou tous à la fois.')),
+      h('div.actions', {}, choixFichiers({}, 'Ajouter les fichiers de Winamax', true))),
     h('details', {}, h('summary', {}, 'Ajouter des fichiers à la main'),
-      h('div.actions', {}, choixFichiers({ accept: '.txt,text/plain' }, 'Choisir des fichiers'), bureau && choixFichiers({ webkitdirectory: true }, 'Choisir le dossier « history »')),
+      h('div.actions', {}, choixFichiers({ accept: '.txt,.zip,text/plain,application/zip' }, 'Choisir des fichiers'), bureau && choixFichiers({ webkitdirectory: true }, 'Choisir le dossier « history »')),
       h('p.petit', {}, 'Sur Mac, dans la fenêtre de choix, tape Cmd + Maj + G et colle ce chemin, puis ouvre le dossier à ton pseudo :', h('br'), h('code', {}, CHEMIN_MAC), ' ', h('button.lien', { onclick: () => navigator.clipboard.writeText(CHEMIN_MAC).then(() => dire('Chemin copié'), () => dire('Copie refusée, recopie-le à la main')) }, 'Copier')),
       h('p.petit.doux', {}, 'Sur une ancienne version, c’est « Documents », « Winamax Poker », « accounts ».'),
       h('label', {}, 'Ou colle le texte d’un historique', t), h('p', {}, h('button', { onclick: () => moteur.colle(t.value) }, 'Ajouter ce texte'))),

@@ -371,16 +371,61 @@
   const decode = (o) => { try { return new TextDecoder('utf-8', { fatal: true }).decode(o); } catch { return new TextDecoder('windows-1252').decode(o); } };
   const UTILE = /Winamax Poker - Tournament/;
   const change = async (nom, t) => UTILE.test(t) && textes.get(nom)?.v !== await empreinte(t);
-  async function importe(fichiers) {
-    const l = [...fichiers].filter((f) => /\.txt$/i.test(f.name)).sort((a, b) => b.lastModified - a.lastModified);
-    if (!l.length) return dire('Aucun fichier .txt dans cette sélection');
-    let n = 0, lus = 0;
-    for (const lot of tranches(l, 100)) {
-      const v = [];
-      for (const f of lot) { const t = decode(await f.arrayBuffer()); if (await change(f.name, t)) v.push([f.name, t]); }
-      n += await prendTextes(v);
-      avance('Lecture des fichiers', lus += lot.length, l.length);
+  /** Contenu d'une archive .zip : Winamax envoie ainsi l'historique qu'on lui demande. */
+  async function* dezippe(o, etages = 2) {
+    const d = new DataView(o.buffer, o.byteOffset, o.byteLength);
+    let f = o.length - 22;
+    while (f >= 0 && d.getUint32(f, true) !== 0x06054b50) f--;
+    if (f < 0) throw new Error('archive .zip illisible');
+    let p = d.getUint32(f + 16, true);
+    for (let n = d.getUint16(f + 10, true); n > 0 && d.getUint32(p, true) === 0x02014b50; n--) {
+      const mode = d.getUint16(p + 10, true), taille = d.getUint32(p + 20, true), ici = d.getUint32(p + 42, true), l = d.getUint16(p + 28, true);
+      const nom = decode(o.subarray(p + 46, p + 46 + l)).split(/[\\/]/).pop();
+      const protege = d.getUint16(p + 8, true) & 1;
+      p += 46 + l + d.getUint16(p + 30, true) + d.getUint16(p + 32, true);
+      if (nom.startsWith('.') || !/\.(txt|zip)$/i.test(nom)) continue;
+      if (protege) throw new Error('archive protégée par un mot de passe');
+      const debut = ici + 30 + d.getUint16(ici + 26, true) + d.getUint16(ici + 28, true), brut = o.subarray(debut, debut + taille);
+      const x = mode === 8 ? await passe(new DecompressionStream('deflate-raw'), brut) : brut;
+      if (/\.txt$/i.test(nom)) yield [nom, x]; else if (etages) yield* dezippe(x, etages - 1);
     }
+  }
+  async function* deplies(fichiers) {
+    for (const f of fichiers) {
+      const o = new Uint8Array(await f.arrayBuffer());
+      if (/\.zip$/i.test(f.name)) yield* dezippe(o); else yield [f.name, o];
+    }
+  }
+  /** Un seul fichier peut contenir toute une année : on le coupe entre deux mains. */
+  function coupe(nom, t) {
+    if (t.length < 1.5e6) return [[nom, t]];
+    const l = [];
+    for (let a = 0; a < t.length;) {
+      let z = a + 1e6 < t.length ? t.indexOf('\nWinamax Poker - ', a + 1e6) + 1 : 0;
+      if (!z) z = t.length;
+      l.push([l.length ? `${nom} (${l.length + 1})` : nom, t.slice(a, z)]);
+      a = z;
+    }
+    return l;
+  }
+  async function importe(fichiers) {
+    const l = [...fichiers].filter((f) => /\.(txt|zip)$/i.test(f.name)).sort((a, b) => b.lastModified - a.lastModified);
+    if (!l.length) return dire('Choisis des fichiers .txt ou .zip');
+    let n = 0, lus = 0, cash = 0, v = [];
+    try {
+      for await (const [nom, o] of deplies(l)) {
+        for (const [k, t] of coupe(nom, decode(o))) {
+          if (/Winamax Poker - CashGame/.test(t)) cash++;
+          // Même nom, mais moins complet que celui qu'on a : on garde les deux, les mains en double sont écartées
+          if (await change(k, t)) v.push([textes.get(k)?.l >= t.length ? `${k} #${await empreinte(t)}` : k, t]);
+        }
+        if (++lus % 400 === 0) { n += await prendTextes(v, false); v = []; avance('Lecture des fichiers', lus, Math.max(lus, l.length)); }
+      }
+    } catch (e) { dire(`Lecture interrompue : ${e.message}`); }
+    n += await prendTextes(v);
+    pousseBientot(4000);
+    etat.avance = null;
+    if (!n && cash) return dire('Ces fichiers ne contiennent que du cash game. Labo Poker lit les tournois.');
     fini(n);
   }
   function fini(n) { dire(n ? `${n} main${n > 1 ? 's' : ''} ajoutée${n > 1 ? 's' : ''}` : 'Aucune nouvelle main de tournoi dans ces fichiers'); planifie(); va('#/tournois'); route(); }
@@ -407,7 +452,7 @@
     d.app.dock.setIcon(icone()).catch(() => {});
     plateforme = await d.os.platform().catch(() => 'darwin');
     vus = await local('divers', 'readonly', (s) => s.get('vus')) || {};
-    etat.app = { relie: false, fichiers: 0, lu: 0, souci: '', chemin: await local('divers', 'readonly', (s) => s.get('chemin')) || '' };
+    etat.app = { relie: false, fichiers: 0, lu: 0, souci: '', chemin: await local('divers', 'readonly', (s) => s.get('chemin')) || '', dossiers: await local('divers', 'readonly', (s) => s.get('dossiers')) || [] };
     const deja = await local('divers', 'readonly', (s) => s.get('relie'));
     if (deja && await d.permissions.state('full-access').catch(() => '') === 'granted') demarreLecture(); else if (surListe()) route();
   }
@@ -437,7 +482,7 @@
     tour = setInterval(pas, 5000);
     pas(); route();
   }
-  function delie() { clearInterval(tour); tour = null; vus = {}; if (etat.app && 'relie' in etat.app) Object.assign(etat.app, { relie: false, fichiers: 0, lu: 0 }); }
+  function delie() { clearInterval(tour); tour = null; vus = {}; if (etat.app && 'relie' in etat.app) Object.assign(etat.app, { relie: false, fichiers: 0, lu: 0, dossiers: [] }); }
   // L'app sur ordinateur prévient les autres appareils : le téléphone se ferme aussi pendant la partie
   let ailleurs = 0, signale = 0, reveil = null;
   function verrouAilleurs() {
@@ -477,8 +522,8 @@
       }
     };
     let souci = '', vu = false;
-    if (etat.app.chemin) { await dossier(etat.app.chemin, 3); return { trouve, vu: true, souci }; }
-    for (const r of RACINES[plateforme] || RACINES.darwin) {
+    if (etat.app.chemin) { await dossier(etat.app.chemin, 3); vu = true; }
+    else for (const r of RACINES[plateforme] || RACINES.darwin) {
       try {
         if (!await f.exists(r)) continue;
         for (const compte of await f.readdir(r)) {
@@ -487,7 +532,29 @@
         }
       } catch (e) { souci = e.message; }
     }
+    // Copies trouvées ailleurs sur l'ordinateur ; à nom égal, le dossier de Winamax l'emporte
+    for (const d of etat.app.dossiers) {
+      try { for (const e of await f.readdir(d)) if (e.isFile && /\.txt$/i.test(e.name) && !trouve.has(e.name)) { trouve.set(e.name, d + '/' + e.name); vu = true; } } catch { /* dossier déplacé */ }
+    }
     return { trouve, vu, souci };
+  }
+  /** Cherche des historiques dans tout le dossier personnel : anciennes versions, copies, logiciels de suivi. */
+  async function chercheAilleurs() {
+    if (etat.app.cherche) return;
+    etat.app.cherche = true; peint();
+    const evite = ['Pictures', 'Music', 'Movies', 'Library/Caches'].map((x) => `-path "$HOME/${x}"`).join(' -o ');
+    const avant = new Set(etat.app.dossiers);
+    try {
+      const r = await bureau.childProcess.exec(plateforme === 'win32' ? 'dir /s /b "%USERPROFILE%\\*_holdem_*.txt"'
+        : `find "$HOME" \\( ${evite} -o -name node_modules \\) -prune -o -type f -name '*_holdem_*.txt' -print 2>/dev/null | sed 's|/[^/]*$||' | sort -u`, { timeout: 300000 });
+      const l = r.stdout.split(/\r?\n/).filter(Boolean).map((x) => plateforme === 'win32' ? x.replace(/\\/g, '/').replace(/\/[^/]*$/, '') : x);
+      etat.app.dossiers = [...new Set(l)].filter((d) => !/\/accounts\/[^/]+\/history$/.test(d) || !RACINES[plateforme]?.some((x) => d.includes(x.slice(1))));
+      await range('divers', 'dossiers', etat.app.dossiers);
+      if (etat.app.dossiers.some((d) => !avant.has(d))) await lit();
+      const n = etat.app.dossiers.length;
+      dire(n ? `${n} autre${n > 1 ? 's' : ''} dossier${n > 1 ? 's' : ''} d’historiques trouvé${n > 1 ? 's' : ''}` : 'Pas d’autre historique sur cet ordinateur');
+    } catch (e) { dire(`Recherche interrompue : ${e.message}`); }
+    etat.app.cherche = false; peint();
   }
   async function lit() {
     if (lecture || !etat.app?.relie || etat.verrou) return;
@@ -589,7 +656,7 @@
           const c = marque(t.tournoi.id);
           range('analyses', a.main, { c, a });
           analyses.set(a.main, { c, p: rang(a), t: t.tournoi.id, a: await base ? null : a });
-          pousseBientot(20000);
+          pousseBientot(etat.reste?.[1] > 200 ? 180000 : 20000); // par gros paquets quand il reste beaucoup à faire
         }
       }
     } catch (e) {
@@ -627,7 +694,7 @@
       if (chemin === 'reglages' && corps) { jours = corps.jours_auto; range('divers', 'jours', jours); reglages.structure = corps.structure; range('divers', 'reglages', reglages); envoieReglages(); planifie(); }
       return r;
     },
-    question, souvenirs: () => souvenirs, importe, colle, pause, etat, relieWinamax, toutAnalyser: () => changeJours(36500),
+    question, souvenirs: () => souvenirs, importe, colle, pause, etat, relieWinamax, chercheAilleurs, toutAnalyser: () => changeJours(36500),
     ouvreDossier: () => bureau?.shell.showItemInFolder(etat.app.chemin || RACINES[plateforme][0]).catch(() => {}),
     async exemple() {
       const e = await (await fetch('exemple.json')).json();
@@ -663,8 +730,8 @@
       const r = await local('divers', 'readonly', (s) => s.get('reglages'));
       if (r) await appliqueReglages(r);
       // Ce que l'atelier a appris des mains du joueur : un fichier propre à sa page, absent du code public
-      const f = await fetch('tes-mains.bin').catch(() => null);
-      if (f?.ok) savoir.autres.set('tes-mains', { z: b64(new Uint8Array(await f.arrayBuffer())) });
+      const f = await fetch('tes-mains.json').catch(() => null);
+      if (f?.ok) savoir.autres.set('tes-mains', await f.json());
       savoir.moi = await local('divers', 'readonly', (s) => s.get('savoir')) || null;
       souvenirs = await local('divers', 'readonly', (s) => s.get('souvenirs')) || [];
       await instruit();

@@ -728,7 +728,7 @@ fn rue_a_deux(
     let eco = eco(Finesse::Normale, Finesse::Rapide);
     let instinct = o.instinct.filter(|_| o.passe == 0 && rue == Rue::Flop);
     let etapes: &[(Finesse, f32, u32, u64)] = match (rue, o.passe) {
-        (Rue::Flop, 0) if instinct.is_some() => &[(Finesse::Normale, 0.004, 200, 0)],
+        (Rue::Flop, 0) if instinct.is_some() => &[(Finesse::Survol, 0.002, 300, 0)], // les mêmes tailles que dans les leçons
         (Rue::Turn | Rue::River, 0) => &[(Finesse::Rapide, 0.015, 60, 0)],
         (Rue::Flop, 9) => &[(Finesse::Survol, 0.03, 40, 0)],
         _ if o.economie.is_some() => &eco,
@@ -759,7 +759,7 @@ fn rue_a_deux(
                 continue; // même arbre qu'avant le verrou
             }
             let gardees = echant.clone();
-            let monte = |r: [&Vec<f32>; 2]| {
+            let monte_avec = |r: [&Vec<f32>; 2], instinct| {
                 let d = Demande {
                     plateau,
                     ranges: [r[0], r[1]],
@@ -772,6 +772,7 @@ fn rue_a_deux(
                 };
                 construit_avec(&d, instinct)
             };
+            let monte = |r: [&Vec<f32>; 2]| monte_avec(r, instinct);
             let (mut jeu, mut traduite) = match &gardees {
                 Some(r) => monte([&r[0], &r[1]])?,
                 None => monte([&e.ranges[j[0]], &e.ranges[j[1]]])?,
@@ -798,7 +799,21 @@ fn rue_a_deux(
                 continue;
             }
             let depart = crate::horloge::Instant::now();
+            // Leçon de l'atelier : le flop est joué comme le solver rapide le jouerait, pour lui
+            // apprendre ce que valent les situations où il se met lui-même.
+            let mut sien = vec![];
+            if let (Rue::Flop, 9, Some(p)) = (rue, o.passe, o.instinct) {
+                let r = echant.as_ref().map_or([&e.ranges[j[0]], &e.ranges[j[1]]], |r| [&r[0], &r[1]]);
+                let mut rapide = monte_avec(r, Some(p))?.0;
+                postflop::resout(&mut rapide, 0.004, 200, o.memoire_max, budget, o.stop, |_| ())?;
+                sien = strategies_du_flop(&mut rapide);
+            }
             let r = postflop::resout(&mut jeu, cible, iters, o.memoire_max, budget, o.stop, |jeu| {
+                for (chemin, s) in &sien {
+                    jeu.apply_history(chemin);
+                    jeu.lock_current_strategy(s);
+                }
+                jeu.back_to_root();
                 for (k, s) in &verrous {
                     jeu.back_to_root();
                     for a in &traduite[..*k] {
@@ -1328,6 +1343,22 @@ fn equite_multi(moi: (Carte, Carte), plateau: &[Carte], ranges: &[&Vec<f32>]) ->
         }
     }
     (gagne / f64::max(total, 1.0)) as f32
+}
+
+/// Stratégie à chaque décision du flop, avec un peu de hasard pour voir aussi les coups rares.
+fn strategies_du_flop(jeu: &mut PostFlopGame) -> Vec<(Vec<usize>, Vec<f32>)> {
+    let (mut v, mut pile) = (vec![], vec![vec![]]);
+    while let Some(chemin) = pile.pop() {
+        jeu.apply_history(&chemin);
+        if jeu.is_chance_node() || jeu.is_terminal_node() {
+            continue;
+        }
+        let n = jeu.available_actions().len();
+        v.push((chemin.clone(), jeu.strategy().iter().map(|x| 0.9 * x + 0.1 / n as f32).collect()));
+        pile.extend((0..n).map(|k| chemin.iter().copied().chain([k]).collect::<Vec<_>>()));
+    }
+    jeu.back_to_root();
+    v
 }
 
 #[cfg(test)]

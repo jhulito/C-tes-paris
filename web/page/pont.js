@@ -662,6 +662,9 @@
       await dem('reglages', { structure: (await dem('reglages')).structure, jours_auto: jours });
       const r = await local('divers', 'readonly', (s) => s.get('reglages'));
       if (r) await appliqueReglages(r);
+      // Ce que l'atelier a appris des mains du joueur : un fichier propre à sa page, absent du code public
+      const f = await fetch('tes-mains.bin').catch(() => null);
+      if (f?.ok) savoir.autres.set('tes-mains', { z: b64(new Uint8Array(await f.arrayBuffer())) });
       savoir.moi = await local('divers', 'readonly', (s) => s.get('savoir')) || null;
       souvenirs = await local('divers', 'readonly', (s) => s.get('souvenirs')) || [];
       await instruit();

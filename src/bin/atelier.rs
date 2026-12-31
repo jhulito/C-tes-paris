@@ -176,7 +176,7 @@ fn main() {
             eprintln!("{} flops", l.len());
             let pas = (l.len() / n).max(1);
             let sortie = std::sync::Mutex::new(());
-            let instinct = std::env::var("INSTINCT").ok().map(|f| labo_poker::instinct::Savoir::lit(&std::fs::read(f).unwrap()).unwrap().poids());
+            let instinct = instinct_de_travail();
             let passe: u8 = a[4].parse().unwrap();
             let eco: Option<u64> = a.get(5).map(|x| x.parse().unwrap()).filter(|&x| x > 0);
             let (part, sur): (usize, usize) = (a.get(6).map_or(0, |x| x.parse().unwrap()), a.get(7).map_or(1, |x| x.parse().unwrap()));
@@ -203,7 +203,7 @@ fn main() {
                     b.lines()
                         .map(|l| {
                             let v: Vec<f32> = l.split(',').map(|x| x.parse().unwrap()).collect();
-                            Exemple { x: Indices { e: v[0], h: v[1], c: v[2], position: v[3], s: v[4], agresseur: v[5], m: v[6], couleur: v[7], paire: v[8], suite: v[9] }, y: v[10], poids: v[11] }
+                            Exemple { x: Indices { e: v[0], h: v[1], c: v[2], position: v[3], s: v[4], agresseur: v[5], m: v[6], couleur: v[7], paire: v[8], suite: v[9], rang: v[12], forme: [Forme { etale: v[13], forte: v[15] }, Forme { etale: v[14], forte: v[16] }] }, y: v[10], poids: v[11] }
                         })
                         .collect::<Vec<_>>()
                 }).filter(|v| !v.is_empty()));
@@ -251,13 +251,14 @@ fn main() {
             // les mains du joueur d'abord
             l.sort_by(|x, y| (!x.2, &x.1.id).cmp(&(!y.2, &y.1.id)));
             let (part, sur): (usize, usize) = (a[4].parse().unwrap(), a[5].parse().unwrap());
+            let modele = instinct_de_travail();
             eprintln!("{} flops, dont {} au joueur", l.len(), l.iter().filter(|x| x.2).count());
             for (_, (t, x, sien)) in l.iter().enumerate().filter(|(k, _)| k % sur == part) {
                 let f = format!("{}/{}.csv", a[3], x.id);
                 if std::path::Path::new(&f).exists() { continue }
                 let c = Default::default();
                 let ecrit = |v: Vec<labo_poker::instinct::Exemple>| releve_csv(&f, &v);
-                let o = Options { apprend: Some(&ecrit), economie: Some(180), ..Options::new(9, 1500 << 20) };
+                let o = Options { apprend: Some(&ecrit), economie: Some(180), instinct: modele.as_ref(), ..Options::new(9, 1500 << 20) };
                 let t0 = std::time::Instant::now();
                 match analyse(t, x, &t.cadre(&c, Default::default()), &c, &o) {
                     Ok(r) => println!("{}", serde_json::json!({"s": t0.elapsed().as_secs_f64(), "sien": sien, "d": r.decisions.iter().find(|d| d.rue == Rue::Flop), "id": x.id})),
@@ -276,6 +277,7 @@ fn main() {
                 (g >> 11) as f64 / (1u64 << 53) as f64
             };
             let pos = positions(6);
+            let modele = instinct_de_travail();
             let mut fait = 0;
             while fait < a[3].parse::<usize>().unwrap() {
                 let bb = 10.0 * (8.0f64).powf(u());
@@ -298,7 +300,7 @@ fn main() {
                 let Ok(s) = construit(&q) else { continue };
                 let t0 = std::time::Instant::now();
                 let ecrit = |v: Vec<labo_poker::instinct::Exemple>| releve_csv(&a[4], &v);
-                let o = Options { apprend: Some(&ecrit), economie: Some(180), ..Options::new(9, 1500 << 20) };
+                let o = Options { apprend: Some(&ecrit), economie: Some(180), instinct: modele.as_ref(), ..Options::new(9, 1500 << 20) };
                 let r = analyse(&s.tournoi, &s.main, &s.tournoi.cadre(&s.corrections, Default::default()), &s.corrections, &o);
                 fait += 1;
                 println!("{} {bb:.0} bb {:?} {:.0} s", q.plateau.concat(), r.map(|r| r.alertes), t0.elapsed().as_secs_f64());
@@ -508,7 +510,13 @@ fn releve_csv(f: &str, v: &[labo_poker::instinct::Exemple]) {
     let mut t = String::new();
     for x in v {
         let i = &x.x;
-        t += &format!("{:.4},{:.4},{:.4},{},{:.4},{},{:.4},{},{},{},{:.4},{:.6}\n", i.e, i.h, i.c, i.position, i.s, i.agresseur, i.m, i.couleur, i.paire, i.suite, x.y, x.poids);
+        t += &format!("{:.4},{:.4},{:.4},{},{:.4},{},{:.4},{},{},{},{:.4},{:.6},{:.4},{:.4},{:.4},{:.4},{:.4}\n", i.e, i.h, i.c, i.position, i.s, i.agresseur, i.m, i.couleur, i.paire, i.suite, x.y, x.poids, i.rang, i.forme[0].etale, i.forme[1].etale, i.forme[0].forte, i.forme[1].forte);
     }
     std::fs::OpenOptions::new().append(true).create(true).open(f).unwrap().write_all((t + "#\n").as_bytes()).unwrap();
+}
+
+/// Modèle désigné par la variable INSTINCT. Pour les leçons, le flop est alors joué à sa façon.
+fn instinct_de_travail() -> Option<labo_poker::instinct::Poids> {
+    let f = std::env::var("INSTINCT").ok()?;
+    Some(labo_poker::instinct::Savoir::lit(&std::fs::read(f).unwrap()).unwrap().poids())
 }

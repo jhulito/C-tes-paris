@@ -4,7 +4,7 @@
 //! La page tient une instance pour les données et d'autres, jetables, pour les calculs.
 
 use crate::analyse::{analyse, positions, Analyse, Options};
-use crate::instinct::{self, Poids, Savoir};
+use crate::instinct::{self, code64, octets, Poids, Savoir};
 use crate::question::{construit, Question};
 use crate::icm::StructureGains;
 use crate::magasin::*;
@@ -230,7 +230,7 @@ fn traite(chemin: &str, corps: Value) -> Result<Value, String> {
                 for x in v.iter().filter_map(|x| Savoir::lit(&octets(x)?)) {
                     s.ajoute(&x);
                 }
-                Ok(json!({"savoir": hexa(&s.octets()), "flops": s.flops, "erreur": s.erreurs / s.flops.max(1.0)}))
+                Ok(json!({"savoir": code64(&s.octets()), "flops": s.flops, "erreur": s.erreurs / s.flops.max(1.0)}))
             }
             "situation" => {
                 let q: Question = lit(corps)?;
@@ -258,13 +258,6 @@ fn traite(chemin: &str, corps: Value) -> Result<Value, String> {
     })
 }
 
-fn hexa(o: &[u8]) -> String {
-    o.iter().map(|x| format!("{x:02x}")).collect()
-}
-fn octets(s: &str) -> Option<Vec<u8>> {
-    s.as_bytes().chunks_exact(2).map(|c| u8::from_str_radix(std::str::from_utf8(c).ok()?, 16).ok()).collect()
-}
-
 /// Analyse une main ; rend aussi ce que ses flops résolus en entier ont appris.
 fn resout(t: &Tournoi, m: &Main, c: &Corrections, structure: StructureGains, passe: u8, memoire: u64) -> Result<(Analyse, Option<String>), String> {
     let instinct = INSTINCT.with(|i| i.borrow().clone());
@@ -276,6 +269,6 @@ fn resout(t: &Tournoi, m: &Main, c: &Corrections, structure: StructureGains, pas
     };
     let o = Options { memoire_max: (memoire * 3 / 2) << 20, economie: Some(memoire), instinct: Some(&instinct), apprend: Some(&apprend), ..Options::new(passe, 0) };
     let a = analyse(t, m, &t.cadre(c, structure), c, &o)?;
-    let l = appris.lock().unwrap().take().map(|s| hexa(&s.octets()));
+    let l = appris.lock().unwrap().take().map(|s| code64(&s.octets()));
     Ok((a, l))
 }

@@ -6,7 +6,6 @@ pub mod realisation;
 pub mod postflop;
 pub mod question;
 pub mod instinct;
-pub mod memoire;
 pub mod multi;
 pub mod winamax;
 pub mod tournoi;

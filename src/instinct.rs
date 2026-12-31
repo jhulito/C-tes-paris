@@ -3,7 +3,6 @@
 //! une fraction de seconde au lieu de plusieurs dizaines.
 
 use crate::cartes::*;
-use crate::memoire::{Fiche, Souvenir, Vu};
 use postflop_solver::{Action, Game, LeafEvaluator, PayoffTable, PostFlopGame};
 use std::sync::Mutex;
 
@@ -226,9 +225,6 @@ pub struct Exemple {
     /// Part du pot réellement obtenue
     pub y: f32,
     pub poids: f32,
-    pub cartes: (Carte, Carte),
-    /// Fin d'enchères : 0 tout le monde a checké, 1 le joueur hors position a payé, 2 l'autre ; puis la mise
-    pub fin: (u8, i32),
 }
 
 /// Relève, dans un flop résolu en entier, ce que chaque main vaut à la fin des enchères.
@@ -272,7 +268,7 @@ pub fn releve(jeu: &mut PostFlopGame, gains: &Option<PayoffTable>) -> Vec<Exempl
                 };
                 for i in 0..w.len() {
                     if w[i] > 1e-5 * total {
-                        v.push(Exemple { x: Indices { rang: rang[i], forme: [*forme, vues[1 - p].4], ..table.indices(p, i, e[i], *m, s, a) }, y: (ev[i] - perd) / (gagne - perd), poids: w[i] / total, cartes: jeu.private_cards(p)[i], fin: (if mise == 0 { 0 } else { 1 + dernier as u8 }, mise) });
+                        v.push(Exemple { x: Indices { rang: rang[i], forme: [*forme, vues[1 - p].4], ..table.indices(p, i, e[i], *m, s, a) }, y: (ev[i] - perd) / (gagne - perd), poids: w[i] / total });
                     }
                 }
             }
@@ -288,15 +284,6 @@ pub fn releve(jeu: &mut PostFlopGame, gains: &Option<PayoffTable>) -> Vec<Exempl
     }
     jeu.back_to_root();
     v
-}
-
-/// La fiche d'un flop résolu : ses écarts au modèle livré.
-pub fn fiche(flop: &[Carte], v: &[Exemple], modele: &Poids) -> Fiche {
-    let vus: Vec<Vu> = v
-        .iter()
-        .map(|e| Vu { qui: e.fin.0, mise: e.fin.1, joueur: e.x.position as u8, s: e.x.s, cartes: e.cartes, equite: e.x.e, ecart: e.y - e.x.e - modele.corrige(&e.x), poids: e.poids })
-        .collect();
-    Fiche::new(flop, &vus)
 }
 
 /// Taille de la description d'une main pour le modèle.
@@ -456,8 +443,6 @@ impl Poids {
 pub struct Feuilles {
     table: Table,
     modele: Poids,
-    /// Fiche de ce flop, s'il a déjà été résolu
-    souvenir: Option<Souvenir>,
     pot: i32,
     effectif: i32,
     /// À chaque feuille, range moyenne de chaque joueur (0, 1), puis sa part et sa forme (2, 3)
@@ -467,11 +452,10 @@ pub struct Feuilles {
 }
 
 impl Feuilles {
-    pub fn new(jeu: &PostFlopGame, modele: Poids, souvenir: Option<Souvenir>) -> Self {
+    pub fn new(jeu: &PostFlopGame, modele: Poids) -> Self {
         Self {
             table: Table::new(jeu),
             modele,
-            souvenir,
             pot: jeu.tree_config().starting_pot,
             effectif: jeu.tree_config().effective_stack,
             ranges: Default::default(),
@@ -502,13 +486,9 @@ impl LeafEvaluator for Feuilles {
         let mut rang = vec![];
         let (m, forme) = mesure(&mien, part, &mut rang);
         let (s, a) = fin_du_flop(self.pot, self.effectif, mise, dernier, p);
-        let equite = self.souvenir.as_ref().map(|_| part.to_vec());
         for i in 0..part.len() {
             let x = Indices { rang: rang[i], forme: [forme, sien], ..self.table.indices(p, i, part[i], m, s, a) };
             part[i] += self.modele.corrige(&x);
-        }
-        if let (Some(v), Some(e)) = (&self.souvenir, equite) {
-            v.corrige(if mise == 0 { 0 } else { 1 + dernier as u8 }, s, p, &self.table.mains[p], &e, part);
         }
         // Les deux joueurs se partagent un seul pot : ce qui est estimé en trop (ou en moins) au
         // total est réparti. Sinon le solver court après les fins de coup surestimées pour les deux.
@@ -575,7 +555,7 @@ mod tests {
                 .map(|_| {
                     let x = Indices { e: hasard(g), h: 0.2 * hasard(g), c: hasard(g), position: (hasard(g) > 0.5) as u8 as f32, s: hasard(g), agresseur: 0.0, m: 0.5, ..Default::default() };
                     let y = x.e + 0.3 * (x.e - 0.5) + 0.5 * x.h - 0.05 * (1.0 - x.position);
-                    Exemple { x, y, poids: 1.0, cartes: (0, 1), fin: (0, 0) }
+                    Exemple { x, y, poids: 1.0 }
                 })
                 .collect()
         };

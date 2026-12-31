@@ -33,8 +33,6 @@ pub struct Demande<'a> {
     pub finesse: Finesse,
     /// Le joueur hors de position a l'initiative (dernier relanceur)
     pub agresseur_oop: bool,
-    /// Ce flop a déjà été résolu : corrige l'estimation (avec `instinct`)
-    pub souvenir: Option<crate::memoire::Souvenir>,
 }
 
 pub fn range_combos(classes: &[f32]) -> Vec<f32> {
@@ -175,7 +173,7 @@ pub fn construit_avec(d: &Demande, instinct: Option<&Poids>) -> Result<(PostFlop
     };
     let mut jeu = if instinct.is_some() { PostFlopGame::with_config_flop_only(cartes, arbre)? } else { PostFlopGame::with_config(cartes, arbre)? };
     if let Some(p) = instinct {
-        let f = Feuilles::new(&jeu, p.clone(), d.souvenir.clone());
+        let f = Feuilles::new(&jeu, p.clone());
         jeu.set_leaves(std::sync::Arc::new(f));
     }
     if let Some(g) = &d.gains {

@@ -53,7 +53,7 @@ fn main() {
                 let (btn, bbr) = (range_combos(&i.ranges[0].1), range_combos(&i.ranges[1].1));
                 for (f, n) in [("Ks7d2c", Finesse::Rapide), ("Ks7d2c", Finesse::Minimale), ("Ks7d2c", Finesse::Eclair), ("Ks7d2c", Finesse::Survol)] {
                     let p: Vec<u8> = (0..3).map(|k| lire_carte(&f[2 * k..2 * k + 2]).unwrap()).collect();
-                    let d = Demande { plateau: &p, ranges: [&bbr, &btn], pot: 545, effectif: ((bb - 2.225) * 100.0) as i32, gains: None, ligne: &[], finesse: n, agresseur_oop: false, souvenir: None };
+                    let d = Demande { plateau: &p, ranges: [&bbr, &btn], pot: 545, effectif: ((bb - 2.225) * 100.0) as i32, gains: None, ligne: &[], finesse: n, agresseur_oop: false };
                     let (mut j, _) = construit(&d).unwrap();
                     println!("{bb}bb {f} {n:?} Mo={:?}", (j.memory_usage().0 >> 20, j.memory_usage().1 >> 20));
                     if std::env::var("MEM").is_ok() { continue; }
@@ -99,7 +99,7 @@ fn main() {
             let (btn, bbr) = (range_combos(&i.ranges[0].1), range_combos(&i.ranges[1].1));
             let p: Vec<u8> = ["Ks", "7d", "2c"].iter().map(|x| lire_carte(x).unwrap()).collect();
             for comp in [false, true] {
-                let d = Demande { plateau: &p, ranges: [&bbr, &btn], pot: 545, effectif: ((bb - 2.225) * 100.0) as i32, gains: None, ligne: &[], finesse: Finesse::Eclair, agresseur_oop: false, souvenir: None };
+                let d = Demande { plateau: &p, ranges: [&bbr, &btn], pot: 545, effectif: ((bb - 2.225) * 100.0) as i32, gains: None, ligne: &[], finesse: Finesse::Eclair, agresseur_oop: false };
                 let (mut j, _) = construit(&d).unwrap();
                 j.allocate_memory(comp);
                 let t = std::time::Instant::now();
@@ -182,13 +182,7 @@ fn main() {
             let (part, sur): (usize, usize) = (a.get(6).map_or(0, |x| x.parse().unwrap()), a.get(7).map_or(1, |x| x.parse().unwrap()));
             for (_, (t, x)) in l.iter().step_by(pas).take(n).enumerate().filter(|(k, _)| k % sur == part) {
                 let c = Default::default();
-                let memoire = |c: &Rappel| {
-                    let d = std::env::var("FICHES").ok()?;
-                    let f = labo_poker::memoire::canonique(c.flop).0.map(ecrire_carte).concat();
-                    let o = [format!("{d}/{}.f", x.id), format!("{d}/{f}.f")].iter().find_map(|f| std::fs::read(f).ok())?;
-                    Some(labo_poker::memoire::Fiche::lit(&o)?.0)
-                };
-                let o = Options { economie: eco, instinct: instinct.as_ref(), memoire: Some(&memoire), ..Options::new(passe, 3 << 30) };
+                let o = Options { economie: eco, instinct: instinct.as_ref(), ..Options::new(passe, 3 << 30) };
                 let t0 = std::time::Instant::now();
                 let r = analyse(t, x, &t.cadre(&c, Default::default()), &c, &o);
                 let _g = sortie.lock();
@@ -209,7 +203,7 @@ fn main() {
                     b.lines()
                         .map(|l| {
                             let v: Vec<f32> = l.split(',').map(|x| x.parse().unwrap()).collect();
-                            Exemple { x: Indices { e: v[0], h: v[1], c: v[2], position: v[3], s: v[4], agresseur: v[5], m: v[6], couleur: v[7], paire: v[8], suite: v[9], rang: v[12], forme: [Forme { etale: v[13], forte: v[15] }, Forme { etale: v[14], forte: v[16] }] }, y: v[10], poids: v[11], cartes: (0, 1), fin: (0, 0) }
+                            Exemple { x: Indices { e: v[0], h: v[1], c: v[2], position: v[3], s: v[4], agresseur: v[5], m: v[6], couleur: v[7], paire: v[8], suite: v[9], rang: v[12], forme: [Forme { etale: v[13], forte: v[15] }, Forme { etale: v[14], forte: v[16] }] }, y: v[10], poids: v[11] }
                         })
                         .collect::<Vec<_>>()
                 }).filter(|v| !v.is_empty()));
@@ -254,10 +248,6 @@ fn main() {
                     l.push((t.clone(), x, sien));
                 }
             }
-            if let Ok(f) = std::env::var("IDS") {
-                let ids = std::fs::read_to_string(f).unwrap();
-                l.retain(|x| ids.lines().any(|i| i == x.1.id));
-            }
             // les mains du joueur d'abord
             l.sort_by(|x, y| (!x.2, &x.1.id).cmp(&(!y.2, &y.1.id)));
             let (part, sur): (usize, usize) = (a[4].parse().unwrap(), a[5].parse().unwrap());
@@ -267,13 +257,7 @@ fn main() {
                 let f = format!("{}/{}.csv", a[3], x.id);
                 if std::path::Path::new(&f).exists() { continue }
                 let c = Default::default();
-                let brut = labo_poker::instinct::base().poids();
-                let ecrit = |v: Vec<labo_poker::instinct::Exemple>| {
-                    if let Ok(d) = std::env::var("FICHES") {
-                        std::fs::write(format!("{d}/{}.f", x.id), labo_poker::instinct::fiche(&x.plateau, &v, &brut).octets()).unwrap();
-                    }
-                    releve_csv(&f, &v)
-                };
+                let ecrit = |v: Vec<labo_poker::instinct::Exemple>| releve_csv(&f, &v);
                 let o = Options { apprend: Some(&ecrit), economie: Some(180), instinct: modele.as_ref(), ..Options::new(9, 1500 << 20) };
                 let t0 = std::time::Instant::now();
                 match analyse(t, x, &t.cadre(&c, Default::default()), &c, &o) {
@@ -322,38 +306,105 @@ fn main() {
                 println!("{} {bb:.0} bb {:?} {:.0} s", q.plateau.concat(), r.map(|r| r.alertes), t0.elapsed().as_secs_f64());
             }
         }
-        // biblio <dossier> <ouvreur> <defenseur> <bb> <part> <sur> [liste de flops] : une fiche par flop
-        Some("biblio") => {
-            use labo_poker::{analyse::*, memoire::*, question::*};
-            let (part, sur): (usize, usize) = (a[6].parse().unwrap(), a[7].parse().unwrap());
-            let mut flops: Vec<[Carte; 3]> = match a.get(8) {
-                Some(f) => std::fs::read_to_string(f).unwrap().split_whitespace().map(|f| canonique(&[0, 2, 4].map(|i| lire_carte(&f[i..i + 2]).unwrap())).0).collect(),
-                None => tous_les_flops(),
-            };
-            let mut vus = std::collections::HashSet::new();
-            flops.retain(|f| vus.insert(*f));
-            let brut = labo_poker::instinct::base().poids();
-            for f in flops.iter().enumerate().filter(|(k, _)| k % sur == part).map(|x| x.1) {
-                let nom = f.map(ecrire_carte).concat();
-                let sortie = format!("{}/{nom}.f", a[2]);
-                if std::path::Path::new(&sortie).exists() { continue }
-                let c = |qui: &str, coup: &str| Coupe { rue: "preflop".into(), qui: qui.into(), coup: coup.into(), montant: None, unite: None };
-                let mut libres = (0..52u8).filter(|x| !f.contains(x));
-                let q = Question {
-                    heros: a[4].clone(),
-                    cartes: format!("{}{}", ecrire_carte(libres.next().unwrap()), ecrire_carte(libres.next().unwrap())),
-                    plateau: f.iter().map(|x| ecrire_carte(*x)).collect(),
-                    tapis: [("tous".to_string(), a[5].parse().unwrap())].into(),
-                    coups: vec![c(&a[3], "relance"), c(&a[4], "call")],
-                    ..Default::default()
-                };
-                let s = construit(&q).unwrap();
-                let t0 = std::time::Instant::now();
-                let ecrit = |v: Vec<labo_poker::instinct::Exemple>| std::fs::write(&sortie, labo_poker::instinct::fiche(&s.main.plateau, &v, &brut).octets()).unwrap();
-                let eco = std::env::var("ECO").ok().map(|x| x.parse().unwrap());
-                let o = Options { apprend: Some(&ecrit), economie: eco, ..Options::new(9, 3 << 30) };
-                let r = analyse(&s.tournoi, &s.main, &s.tournoi.cadre(&s.corrections, Default::default()), &s.corrections, &o);
-                println!("{nom} {:?} {:.1} s", r.err(), t0.elapsed().as_secs_f64());
+        // plusieurs <historiques> <part> <sur> <nombre max> : vraies décisions à 3 joueurs et plus, réponse rapide contre calcul long
+        Some("plusieurs") => {
+            use labo_poker::{analyse::*, winamax::*};
+            let mut m = labo_poker::magasin::Magasin::memoire();
+            let v: Vec<(String, String)> = std::fs::read_dir(&a[2]).unwrap().flatten().map(|e| (e.file_name().to_string_lossy().into_owned(), decode(&std::fs::read(e.path()).unwrap()))).collect();
+            m.ajoute_textes(v, false);
+            let mut l = vec![];
+            for t in m.tournois.values() {
+                for x in &t.mains {
+                    // première décision du joueur après le flop, s'ils sont encore 3 ou plus
+                    let Some(i) = x.gestes.iter().position(|g| g.rue == Rue::Flop && g.joueur == x.heros) else { continue };
+                    let partis = x.gestes[..i].iter().filter(|g| g.coup == Coup::Fold).count();
+                    if x.joueurs.len() - partis < 3 { continue }
+                    let mut x = x.clone();
+                    x.gestes.truncate(i + 1);
+                    x.plateau.truncate(3);
+                    l.push((t.clone(), x));
+                }
+            }
+            l.sort_by(|x, y| x.1.id.cmp(&y.1.id));
+            let (part, sur, max): (usize, usize, usize) = (a[3].parse().unwrap(), a[4].parse().unwrap(), a[5].parse().unwrap());
+            println!("{} mains", l.len());
+            for (_, (t, x)) in l.iter().enumerate().filter(|(k, _)| k % sur == part).take(max) {
+                let c = Default::default();
+                let cadre = t.cadre(&c, Default::default());
+                let r: Vec<Analyse> = [0, 2].iter().map(|&p| analyse(t, x, &cadre, &c, &Options::new(p, 2 << 30)).unwrap()).collect();
+                let [a, b] = [0, 1].map(|k| r[k].decisions.iter().find(|d| d.rue == Rue::Flop));
+                let (Some(a), Some(b)) = (a, b) else { println!("{} rien : {:?}", x.id, r[1].alertes); continue };
+                let mieux = b.choix[b.meilleure].ev;
+                let perte: f32 = a.choix.iter().zip(&b.choix).map(|(x, y)| x.freq * (mieux - y.ev)).sum::<f32>() / b.pot;
+                let f = |d: &DecisionVue| d.choix.iter().map(|c| format!("{} {:.0} ({:.2})", c.nom, 100.0 * c.freq, c.ev)).collect::<Vec<_>>().join(" | ");
+                println!("{} | {} {} | {} ms, {} ms | perte {:.2} %\n   {}\n   {}", b.titre, b.main, x.plateau.iter().map(|c| ecrire_carte(*c)).collect::<String>(), r[0].duree_ms, r[1].duree_ms, 100.0 * perte, f(a), f(b));
+            }
+        }
+        // plusieurs-apprend <sortie> <première graine> <pas> <secondes> <tours> : situations fictives à 3 joueurs et plus, versées dans l'acquis
+        Some("plusieurs-apprend") => {
+            use labo_poker::multi;
+            let (mut g, pas): (u64, u64) = (a[3].parse().unwrap(), a[4].parse().unwrap());
+            let mut acquis = multi::Acquis::default();
+            let t = std::time::Instant::now();
+            let mut n = 0;
+            while t.elapsed().as_secs() < a[5].parse().unwrap() {
+                let s = fictive(g);
+                g += pas;
+                let Some(s) = s else { continue };
+                let gain = |i: usize, t: &[f64], _: &[usize]| t[i] - s.tapis;
+                let mut m = multi::Solveur::new(&s.partie(&gain, None));
+                if m.nb_noeuds() > 9000 { continue }
+                m.itere(a[6].parse().unwrap());
+                m.enseigne(&mut acquis);
+                n += 1;
+                if n % 10 == 0 {
+                    let o: Vec<u8> = acquis.sommes.iter().flatten().flat_map(|x| x.to_le_bytes()).collect();
+                    std::fs::write(&a[2], o).unwrap();
+                    println!("{n} situations, graine {g}, {:.0} s", t.elapsed().as_secs_f64());
+                }
+            }
+        }
+        // fusionne <sortie> <morceaux...> : réunit des apprentissages
+        Some("fusionne") => {
+            let mut q = labo_poker::multi::Acquis::default();
+            for f in &a[3..] {
+                let o = std::fs::read(f).unwrap();
+                q.sommes.iter_mut().flatten().zip(o.chunks(4)).for_each(|(x, y)| *x += f32::from_le_bytes(y.try_into().unwrap()));
+            }
+            println!("{:.0} % des cases vues", 100.0 * q.sommes.iter().filter(|x| x.iter().sum::<f32>() > 1e-4).count() as f64 / q.sommes.len() as f64);
+            std::fs::write(&a[2], q.octets()).unwrap();
+        }
+        // juge <acquis> <graine> <tours de référence> <tours...> : avec et sans acquis, contre un calcul long
+        Some("juge") => {
+            use labo_poker::multi;
+            let acquis = multi::Acquis::lit(&std::fs::read(&a[2]).unwrap()).unwrap();
+            let Some(s) = fictive(a[3].parse().unwrap()) else { return };
+            let gain = |i: usize, t: &[f64], _: &[usize]| t[i] - s.tapis;
+            let long: usize = a[4].parse().unwrap();
+            let mut r = multi::Solveur::new(&s.partie(&gain, None));
+            if r.nb_noeuds() > 5000 { return }
+            r.itere(long);
+            let r = r.vue(0, 1).unwrap();
+            let n = r.mains.len();
+            let tot: f32 = r.presence.iter().sum();
+            for (nom, q) in [("sans", None), ("avec", Some(&acquis))] {
+                let mut m = multi::Solveur::new(&s.partie(&gain, q));
+                let mut fait = 0;
+                for t in &a[5..] {
+                    let t: usize = t.parse().unwrap();
+                    m.itere(t - fait);
+                    fait = t;
+                    let v = m.vue(0, 1).unwrap();
+                    let (mut perte, mut dev) = (0.0, 0.0);
+                    for h in 0..n {
+                        let mieux = (0..r.coups.len()).map(|a| r.ev[a * n + h]).fold(f32::MIN, f32::max);
+                        let vrai: f32 = (0..r.coups.len()).map(|a| r.strategie[a * n + h] * r.ev[a * n + h]).sum();
+                        let dit: f32 = (0..r.coups.len()).map(|a| v.strategie[a * n + h] * v.ev[a * n + h]).sum();
+                        dev += r.presence[h] * (vrai - dit).abs();
+                        perte += (0..r.coups.len()).map(|a| r.presence[h] * v.strategie[a * n + h] * (mieux - r.ev[a * n + h])).sum::<f32>();
+                    }
+                    println!("{nom} {t} {:.3} {:.3}", 100.0 * perte / tot / s.pot as f32, 100.0 * dev / tot / s.pot as f32);
+                }
             }
         }
         // multi <plateau> <pot> <tapis> <tours> : le solver à plusieurs contre l'exact, à deux joueurs
@@ -367,14 +418,14 @@ fn main() {
             let mut r: Vec<_> = s.issue(&s.decisions()).unwrap().ranges;
             r.sort_by_key(|(p, _)| rang_postflop(6, *p));
             let c = [range_combos(&r[0].1), range_combos(&r[1].1)];
-            let d = Demande { plateau: &p, ranges: [&c[0], &c[1]], pot: (pot * 100.0) as i32, effectif: (tapis * 100.0) as i32, gains: None, ligne: &[], finesse: Finesse::Minimale, agresseur_oop: true, souvenir: None };
+            let d = Demande { plateau: &p, ranges: [&c[0], &c[1]], pot: (pot * 100.0) as i32, effectif: (tapis * 100.0) as i32, gains: None, ligne: &[], finesse: Finesse::Minimale, agresseur_oop: true };
             let t = std::time::Instant::now();
             let (mut j, _) = construit(&d).unwrap();
             let e = resout(&mut j, 0.004, 300, 6 << 30, std::time::Duration::from_secs(100), &|| false, |_| {}).unwrap();
             println!("exact {:.2} % en {:?}", 100.0 * e, t.elapsed());
             let gain = |i: usize, t: &[f64], _: &[usize]| t[i] - tapis;
             for ligne in [vec![], vec![multi::Jeu::Check]] {
-                let partie = multi::Partie { plateau: &p, joueurs: (0..2).map(|q| multi::Joueur { tapis, range: c[q].clone() }).collect(), pot, ligne: ligne.clone(), utilite: &gain };
+                let partie = multi::Partie { plateau: &p, joueurs: (0..2).map(|q| multi::Joueur { tapis, range: c[q].clone() }).collect(), pot, ligne: ligne.clone(), utilite: &gain, acquis: None };
                 let t = std::time::Instant::now();
                 let mut m = multi::Solveur::new(&partie);
                 j.back_to_root();
@@ -440,7 +491,7 @@ fn main() {
             let gain = |i: usize, t: &[f64], _: &[usize]| t[i] - tapis;
             use multi::Jeu::*;
             for ligne in [vec![], vec![Check, Check], vec![Check, Check, Mise(3.4)]] {
-                let partie = multi::Partie { plateau: &p, joueurs: r.iter().map(|x| multi::Joueur { tapis, range: range_combos(&x.1) }).collect(), pot: 6.75, ligne: ligne.clone(), utilite: &gain };
+                let partie = multi::Partie { plateau: &p, joueurs: r.iter().map(|x| multi::Joueur { tapis, range: range_combos(&x.1) }).collect(), pot: 6.75, ligne: ligne.clone(), utilite: &gain, acquis: None };
                 let mut m = multi::Solveur::new(&partie);
                 let mut fait = 0;
                 let mut vues: Vec<multi::Vue> = vec![];
@@ -451,7 +502,7 @@ fn main() {
                     m.itere(t - fait);
                     fait = t;
                     temps.push(format!("{t} : {:.1?}", d.elapsed()));
-                    vues.push(m.vue(ligne.len(), if vues.len() + 5 == a.len() { 500 } else { 1 }).unwrap());
+                    vues.push(m.vue(ligne.len(), 1).unwrap());
                 }
                 println!("{ligne:?} {} nœuds, mains {:?}, {}", m.nb_noeuds(), r.iter().map(|x| range_combos(&x.1).iter().filter(|x| **x > 0.003).count()).collect::<Vec<_>>(), temps.join(", "));
                 let f = vues.last().unwrap();
@@ -525,7 +576,6 @@ fn calibre(sortie: &str, premier: usize, sprs: &[f64]) {
                     ligne: &[],
                     finesse: Finesse::Minimale,
                     agresseur_oop: agr_oop,
-                    souvenir: None,
                 };
                 let t = std::time::Instant::now();
                 let (mut j, _) = construit(&d).unwrap();
@@ -686,17 +736,63 @@ fn instinct_de_travail() -> Option<labo_poker::instinct::Poids> {
     Some(labo_poker::instinct::Savoir::lit(&std::fs::read(f).unwrap()).unwrap().poids())
 }
 
-/// Les 1 755 flops, les plus fréquents d'abord.
-fn tous_les_flops() -> Vec<[Carte; 3]> {
-    let mut n = std::collections::HashMap::new();
-    for a in 0..52u8 {
-        for b in 0..a {
-            for c in 0..b {
-                *n.entry(labo_poker::memoire::canonique(&[a, b, c]).0).or_insert(0) += 1;
-            }
+/// Situation inventée à trois ou quatre joueurs au flop, toujours la même pour une graine donnée.
+struct Fictive {
+    plateau: Vec<Carte>,
+    ranges: Vec<Vec<f32>>,
+    tapis: f64,
+    pot: f64,
+    ligne: Vec<labo_poker::multi::Jeu>,
+}
+impl Fictive {
+    fn partie<'a>(&'a self, utilite: &'a labo_poker::multi::Utilite<'a>, acquis: Option<&'a labo_poker::multi::Acquis>) -> labo_poker::multi::Partie<'a> {
+        labo_poker::multi::Partie {
+            plateau: &self.plateau,
+            joueurs: self.ranges.iter().map(|r| labo_poker::multi::Joueur { tapis: self.tapis, range: r.clone() }).collect(),
+            pot: self.pot,
+            ligne: self.ligne.clone(),
+            utilite,
+            acquis,
         }
     }
-    let mut v: Vec<_> = n.into_iter().collect();
-    v.sort_by_key(|(f, n)| (-n, std::cmp::Reverse(*f)));
-    v.into_iter().map(|x| x.0).collect()
+}
+fn fictive(graine: u64) -> Option<Fictive> {
+    let mut x = graine.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x2545_F491_4F6C_DD1D;
+    let mut alea = move || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        (x >> 11) as f64 / (1u64 << 53) as f64
+    };
+    (0..5).for_each(|_| { alea(); });
+    let bb = 9.0 * 6.0f64.powf(alea());
+    // un joueur relance (parfois le pot est seulement complété), un ou deux paient, la grosse blinde aussi
+    let (limp, trois) = (alea() < 0.2, alea() < 0.8);
+    let ouvre = (alea() * 4.0) as usize;
+    let taille = if limp { 1.0 } else { 2.0 + (alea() * 2.0).floor() * 0.25 };
+    let mut reste = if trois { 1 } else { 2 };
+    let mut ligne = vec![Act::Fold; ouvre];
+    ligne.push(if limp { Act::Call(1.0) } else { Act::Raise(taille) });
+    for p in ouvre + 1..5 {
+        let places = 5 - p;
+        if reste > 0 && alea() < reste as f64 / places as f64 {
+            ligne.push(Act::Call(taille));
+            reste -= 1;
+        } else {
+            ligne.push(Act::Fold);
+        }
+    }
+    ligne.push(if limp { Act::Check } else { Act::Call(taille) });
+    let blinde = if matches!(ligne[4], Act::Fold) { 0.5 } else { 0.0 };
+    let joueurs = ligne.iter().filter(|a| !matches!(a, Act::Fold)).count();
+    let mut s = Solver::new(Config { tapis: vec![bb; 6], ligne, ..Default::default() }, Arc::new(Modele::jetons(1.0, 0.5)));
+    s.resout(60);
+    let mut r = s.issue(&s.decisions())?.ranges;
+    r.sort_by_key(|(p, _)| rang_postflop(6, *p));
+    let mut plateau: Vec<Carte> = vec![];
+    while plateau.len() < 3 {
+        let c = (alea() * 52.0) as Carte;
+        if !plateau.contains(&c) { plateau.push(c) }
+    }
+    Some(Fictive { plateau, ranges: r.iter().map(|x| labo_poker::postflop::range_combos(&x.1)).collect(), tapis: bb - taille - 0.125, pot: taille * joueurs as f64 + blinde + 0.75, ligne: vec![] })
 }

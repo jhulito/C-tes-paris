@@ -103,17 +103,6 @@ pub struct Analyse {
     pub duree_ms: u64,
 }
 
-/// Ce qui décide si une fiche de la mémoire convient.
-#[derive(Clone, Debug)]
-pub struct Rappel<'a> {
-    pub flop: &'a [Carte],
-    /// Positions (0 = premier à parler avant le flop) du joueur hors position, puis de l'autre
-    pub places: [usize; 2],
-    pub agresseur_oop: bool,
-    /// Tapis effectif / pot
-    pub spr: f32,
-}
-
 pub struct Options<'a> {
     /// 0 = réponse immédiate, 1 = première passe, 2 = approfondie, 9 = leçon (atelier)
     pub passe: u8,
@@ -126,13 +115,11 @@ pub struct Options<'a> {
     pub instinct: Option<&'a crate::instinct::Poids>,
     /// Reçoit la leçon de chaque flop résolu en entier
     pub apprend: Option<&'a (dyn Fn(Vec<crate::instinct::Exemple>) + Sync)>,
-    /// Passe 0 : fiche d'un flop déjà résolu, selon le flop, l'agresseur hors position ou non, et la profondeur
-    pub memoire: Option<&'a (dyn Fn(&Rappel) -> Option<crate::memoire::Fiche> + Sync)>,
 }
 
 impl Options<'_> {
     pub fn new(passe: u8, memoire_max: u64) -> Self {
-        Options { passe, memoire_max, economie: None, stop: &|| false, instinct: None, apprend: None, memoire: None }
+        Options { passe, memoire_max, economie: None, stop: &|| false, instinct: None, apprend: None }
     }
 }
 
@@ -740,10 +727,6 @@ fn rue_a_deux(
     };
     let eco = eco(Finesse::Normale, Finesse::Rapide);
     let instinct = o.instinct.filter(|_| o.passe == 0 && rue == Rue::Flop);
-    // Flop déjà résolu : sa fiche corrige le modèle livré, sur lequel elle a été établie
-    let souvenir = instinct.and(o.memoire).and_then(|f| f(&Rappel { flop: plateau, places: j, agresseur_oop: agresseur == Some(j[0]) || agresseur.is_none(), spr: (eff / e.pot) as f32 })).and_then(|f| crate::memoire::Souvenir::new(f, plateau));
-    let livre = souvenir.as_ref().map(|_| crate::instinct::base().poids());
-    let instinct = livre.as_ref().or(instinct);
     let etapes: &[(Finesse, f32, u32, u64)] = match (rue, o.passe) {
         (Rue::Flop, 0) if instinct.is_some() => &[(Finesse::Survol, 0.002, 300, 0)], // les mêmes tailles que dans les leçons
         (Rue::Turn | Rue::River, 0) => &[(Finesse::Rapide, 0.015, 60, 0)],
@@ -786,7 +769,6 @@ fn rue_a_deux(
                     ligne: &ligne,
                     finesse,
                     agresseur_oop: agresseur == Some(j[0]) || agresseur.is_none(),
-                    souvenir: souvenir.clone(),
                 };
                 construit_avec(&d, instinct)
             };
@@ -1234,11 +1216,12 @@ fn rue_multi(c: &Contexte, e: &mut Etat, rue: Rue, plateau: &[Carte], gestes: &[
         pot: e.pot,
         ligne,
         utilite: &utilite,
+        acquis: None,
     };
     let (budget, tours, essais) = match o.passe {
-        0 | 9 => (2500, 250, 40),
-        1 => (12_000, 1200, 200),
-        _ => (60_000, 4000, 500),
+        0 | 9 => (2500, 250, 150),
+        1 => (12_000, 1200, 400),
+        _ => (60_000, 4000, 1000),
     };
     let depart = crate::horloge::Instant::now();
     let mut s = Solveur::new(&p);
@@ -1271,7 +1254,7 @@ fn rue_multi(c: &Contexte, e: &mut Etat, rue: Rue, plateau: &[Carte], gestes: &[
         if f < 0.015 && geste < derniere_heros {
             // coup que la théorie ne joue pas : range plausible, puis on recalcule la suite
             if !sien {
-                v = s.vue(rang, 40).unwrap();
+                v = s.vue(rang, 60).unwrap();
             }
             let mut ordre: Vec<usize> = (0..nh).collect();
             ordre.sort_by(|&a, &b| v.equite[a].total_cmp(&v.equite[b]));

@@ -8,7 +8,6 @@
 use crate::cartes::*;
 use std::cell::OnceCell;
 use std::rc::Rc;
-use crate::memoire::combo;
 use crate::postflop::index_combo;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -19,6 +18,11 @@ pub enum Jeu {
     /// Mise ou relance : total misé par le joueur sur la rue
     Mise(f64),
     Tapis(f64),
+}
+
+/// Rang d'une main parmi les 1326, première carte plus petite que la seconde.
+fn combo(a: Carte, b: Carte) -> usize {
+    b as usize * (b as usize - 1) / 2 + a as usize
 }
 
 pub struct Joueur {
@@ -38,6 +42,7 @@ pub struct Partie<'a> {
     /// Ce qui a été joué sur la rue
     pub ligne: Vec<Jeu>,
     pub utilite: &'a Utilite<'a>,
+    pub acquis: Option<&'a Acquis>,
 }
 
 #[derive(Clone)]
@@ -56,10 +61,47 @@ struct Etat {
 }
 
 enum Noeud {
-    Choix { joueur: usize, coups: Vec<(Jeu, u32)>, debut: usize, rue: usize },
+    Choix { joueur: usize, coups: Vec<(Jeu, u32)>, debut: usize, rue: usize, contexte: usize },
     Carte { suite: u32 },
     /// Pour chaque joueur : gain s'il perd tout, puis (gain en plus, adversaires à battre) du plus petit pot au principal
     Fin { gains: Vec<(f32, Vec<(f32, u8)>)>, rue: usize },
+}
+
+/// Cases de `Acquis` : rue, nombre de joueurs, place dans le coup et profondeur ; puis la catégorie de la main.
+const CONTEXTES: usize = 3 * 3 * 10 * 4;
+/// Nombre de tours pendant lesquels l'acquis guide le calcul.
+const GUIDE: f32 = 40.0;
+
+/// Ce que des situations déjà résolues ont appris : comment jouent en moyenne les mains d'une même
+/// force dans une situation semblable. Sert de point de départ, jamais de réponse.
+#[derive(Clone)]
+pub struct Acquis {
+    /// [contexte][catégorie] : passif (fold, ou check), suite (call), agressif
+    pub sommes: Vec<[f32; 3]>,
+}
+impl Default for Acquis {
+    fn default() -> Self {
+        Self { sommes: vec![[0.0; 3]; CONTEXTES * TURN] }
+    }
+}
+impl Acquis {
+    pub fn octets(&self) -> Vec<u8> {
+        self.sommes
+            .iter()
+            .flat_map(|x| {
+                let t: f32 = x.iter().sum();
+                if t < 1e-4 { [255, 255] } else { [(x[0] / t * 200.0).round() as u8, (x[2] / t * 200.0).round() as u8] }
+            })
+            .collect()
+    }
+    pub fn lit(o: &[u8]) -> Option<Self> {
+        (o.len() == 2 * CONTEXTES * TURN).then(|| Self {
+            sommes: o
+                .chunks(2)
+                .map(|x| if x[0] > 200 { [0.0; 3] } else { [x[0] as f32 / 200.0, (200 - x[0] as i32 - x[1] as i32).max(0) as f32 / 200.0, x[1] as f32 / 200.0] })
+                .collect(),
+        })
+    }
 }
 
 const TURN: usize = 256;
@@ -102,6 +144,12 @@ fn change(b: &[Carte]) -> usize {
     }
 }
 
+/// Force moyenne d'une main en 16 niveaux, et ce qui peut encore changer en 4 (`a` : moyenne, `b` : moyenne des carrés)
+fn niveau(a: f32, b: f32) -> usize {
+    let d = (b - a * a).max(0.0).sqrt();
+    ((1.0 - (1.0 - a.clamp(0.0, 1.0)).powf(0.7)) * 16.0).min(15.0) as usize * 4 + [0.1, 0.17, 0.25].iter().filter(|s| d > **s).count()
+}
+
 struct Suite {
     /// Par joueur et par main : sa catégorie (turn, river), sa force à la river, et encore possible ou non
     turn: Vec<Vec<u16>>,
@@ -142,10 +190,15 @@ pub struct Solveur {
     forces: std::collections::HashMap<(Carte, Carte), Vec<u16>>,
     cat_turn: std::collections::HashMap<Carte, Vec<u16>>,
     suites: Vec<(Carte, Carte)>,
+    /// Catégorie des mains de chaque joueur sur la rue étudiée
+    cat_ici: Vec<Vec<u16>>,
+    acquis: Option<Acquis>,
     tour: usize,
     ligne: Vec<Jeu>,
     /// Stratégies imposées à certains nœuds
     verrous: std::collections::HashMap<usize, Vec<f32>>,
+    /// Nœuds de la ligne jouée : somme des valeurs vues en apprenant (par coup et par main), et des poids adverses
+    valeurs: std::collections::HashMap<usize, (Vec<f32>, Vec<f32>)>,
 }
 
 /// Ce que donne la solution à un endroit de la ligne jouée.
@@ -161,6 +214,24 @@ pub struct Vue {
     pub equite: Vec<f32>,
     /// Ranges de tous les joueurs à ce moment (1326)
     pub ranges: Vec<Vec<f32>>,
+}
+
+/// Poids total des mains du joueur `q` compatibles avec chaque main du joueur `i`
+fn masse(n: usize, mains: &[Vec<(Carte, Carte)>], memes: &[Vec<(u16, u16)>], i: usize, q: usize, w: &[f32]) -> Vec<f32> {
+    let (mut total, mut carte) = (0.0f32, [0.0f32; 64]);
+    for (m, &w) in mains[q].iter().zip(w) {
+        total += w;
+        carte[(m.0 & 63) as usize] += w;
+        carte[(m.1 & 63) as usize] += w;
+    }
+    let mut v: Vec<f32> = mains[i].iter().map(|m| total - carte[(m.0 & 63) as usize] - carte[(m.1 & 63) as usize]).collect();
+    // la même main chez l'autre a été retirée deux fois
+    for &(x, y) in &memes[i * n + q] {
+        v[x as usize] += w[y as usize];
+    }
+    let bruit = total * 1e-6;
+    v.iter_mut().for_each(|x| *x = if *x > bruit { *x } else { 0.0 });
+    v
 }
 
 impl Solveur {
@@ -191,9 +262,12 @@ impl Solveur {
             forces: Default::default(),
             cat_turn: Default::default(),
             suites: vec![],
+            cat_ici: vec![],
+            acquis: p.acquis.cloned(),
             tour: 0,
             ligne: p.ligne.clone(),
             verrous: Default::default(),
+            valeurs: Default::default(),
         };
         let e = Etat {
             rue: p.plateau.len() - 3,
@@ -209,6 +283,14 @@ impl Solveur {
         let ligne = p.ligne.clone();
         let depart: Vec<f64> = e.tapis.clone();
         s.monte(p, &depart, e, Some(&ligne));
+        for rang in 0..=p.ligne.len() {
+            let Some(k) = s.lieu(rang) else { break };
+            if let Noeud::Choix { joueur, coups, .. } = &s.noeuds[k] {
+                let nh = s.mains[*joueur].len();
+                let vide = (vec![0.0; nh * coups.len()], vec![0.0; nh]);
+                s.valeurs.insert(k, vide);
+            }
+        }
         s.prepare();
         s
     }
@@ -247,6 +329,16 @@ impl Solveur {
         };
         let coups = self.coups(&e, j, ligne.and_then(|l| l.first()).copied());
         self.noeuds.push(Noeud::Fin { gains: vec![], rue: 0 });
+        let contexte = {
+            let (enjeu, pot) = (e.mis.iter().cloned().fold(0.0, f64::max), e.pot + e.mis.iter().sum::<f64>());
+            let du = enjeu - e.mis[j];
+            let suivants = (0..n).any(|q| q != j && e.vivant[q] && e.doit[q]) as usize;
+            let place = if du <= 1e-9 { suivants } else { 2 + suivants + 2 * (e.relances > 1) as usize + 4 * (du > 0.3 * pot) as usize };
+            let adverse = (0..n).filter(|&q| q != j && e.vivant[q]).map(|q| e.tapis[q]).fold(0.0, f64::max);
+            let spr = (e.tapis[j].min(adverse) - e.mis[j]) / pot;
+            let spr = [0.5, 1.2, 3.0].iter().filter(|x| spr > **x).count();
+            ((e.rue * 3 + vivants.min(4) - 2) * 10 + place) * 4 + spr
+        };
         let categories = if e.rue + 3 == self.plateau.len() { self.mains[j].len() } else if e.rue == 1 { TURN } else { RIVER };
         let debut = self.regrets.len();
         self.regrets.resize(debut + categories * coups.len(), 0.0);
@@ -272,7 +364,7 @@ impl Solveur {
             let reste = ligne.filter(|l| l.first().is_some_and(|x| self.proche(&coups, x) == Some(k))).map(|l| &l[1..]);
             v.push((*c, self.monte(p, depart, f, reste)));
         }
-        self.noeuds[ici as usize] = Noeud::Choix { joueur: j, coups: v, debut, rue: e.rue };
+        self.noeuds[ici as usize] = Noeud::Choix { joueur: j, coups: v, debut, rue: e.rue, contexte };
         ici
     }
 
@@ -292,6 +384,7 @@ impl Solveur {
         let premiere = e.rue + 3 == self.plateau.len();
         // au-delà du deuxième plus gros tapis, miser plus ne change rien
         let max = e.tapis[j].min((0..self.n).filter(|&q| q != j && e.vivant[q]).map(|q| e.tapis[q]).fold(0.0, f64::max));
+        let vivants = e.vivant.iter().filter(|x| **x).count();
         let mut v = if du > 1e-9 { vec![Jeu::Fold, Jeu::Call] } else { vec![Jeu::Check] };
         if max <= enjeu + 1e-9 {
             return v;
@@ -312,7 +405,7 @@ impl Solveur {
             if max < 2.5 * pot {
                 ajoute(max);
             }
-        } else if max < 1.5 * (pot + du) && e.relances <= 2 {
+        } else if max < 1.5 * (pot + du) && e.relances <= if vivants > 3 { 0 } else { 1 + premiere as usize } {
             ajoute(max);
         }
         if let Some(x) = joue {
@@ -396,6 +489,7 @@ impl Solveur {
         if self.plateau.len() == 5 {
             self.forces.insert((0, 0), forces(&self.plateau.clone().try_into().unwrap()));
             self.suites = vec![(0, 0)];
+            self.cat_ici = self.suite(0).river;
             return;
         }
         let libres: Vec<Carte> = (0..52).filter(|c| !self.plateau.contains(c)).collect();
@@ -423,19 +517,19 @@ impl Solveur {
                     }
                 }
                 let k = change(&[f[0], f[1], f[2], t]) * 64;
-                self.cat_turn.insert(
-                    t,
-                    m.iter()
-                        .map(|&(a, b)| {
-                            let (a, b) = (a / 46.0, b / 46.0);
-                            let d = (b - a * a).max(0.0).sqrt();
-                            let niveau = ((1.0 - (1.0 - a.clamp(0.0, 1.0)).powf(0.7)) * 16.0).min(15.0) as usize;
-                            (k + niveau * 4 + [0.1, 0.17, 0.25].iter().filter(|s| d > **s).count()) as u16
-                        })
-                        .collect(),
-                );
+                self.cat_turn.insert(t, m.iter().map(|&(a, b)| (k + niveau(a / 46.0, b / 46.0)) as u16).collect());
             }
         }
+        // sur la rue étudiée, la même mesure sur tous les tableaux qui peuvent tomber
+        let mut m = vec![(0.0f32, 0.0f32, 1e-9f32); 1326];
+        for v in self.forces.values() {
+            for (m, &x) in m.iter_mut().zip(v).filter(|x| *x.1 > 0) {
+                let x = x as f32 / 1980.0;
+                *m = (m.0 + x, m.1 + x * x, m.2 + 1.0);
+            }
+        }
+        let k = if f.len() == 4 { change(f) * 64 } else { 0 };
+        self.cat_ici = self.mains.iter().map(|v| v.iter().map(|x| { let m = m[combo(x.0, x.1)]; (k + niveau(m.0 / m.2, m.1 / m.2)) as u16 }).collect()).collect();
         // ordre mêlé, toujours le même : chaque turn revient régulièrement
         let mut g = 0x9E3779B97F4A7C15u64;
         for i in (1..self.suites.len()).rev() {
@@ -499,7 +593,7 @@ impl Solveur {
         if let Some(v) = self.verrous.get(&noeud) {
             return v.clone();
         }
-        let Noeud::Choix { joueur, coups, debut, rue } = &self.noeuds[noeud] else { unreachable!() };
+        let Noeud::Choix { joueur, coups, debut, rue, contexte } = &self.noeuds[noeud] else { unreachable!() };
         let (na, nh) = (coups.len(), self.mains[*joueur].len());
         let source = if moyenne { &self.cumul } else { &self.regrets };
         let cat = self.categories(*joueur, *rue, s);
@@ -512,13 +606,36 @@ impl Solveur {
                 v[a * nh + h] = if t > 0.0 { r[a].max(0.0) / t } else { 1.0 / na as f32 };
             }
         }
+        // les premiers tours, sans regrets encore fiables, suivent ce que des situations semblables ont appris
+        let guide = 1.0 - (self.tour as f32 - 1.0) / GUIDE;
+        if let (Some(q), true, false) = (&self.acquis, guide > 0.0, moyenne) {
+            let cat = cat.unwrap_or(&self.cat_ici[*joueur]);
+            let premier = coups.iter().position(|c| matches!(c.0, Jeu::Mise(_) | Jeu::Tapis(_))).unwrap_or(na);
+            for h in 0..nh {
+                let x = q.sommes[contexte * TURN + cat[h] as usize];
+                let t: f32 = x.iter().sum::<f32>();
+                if t <= 0.0 {
+                    continue;
+                }
+                for a in 0..na {
+                    let p = if a >= premier {
+                        x[2] / (na - premier) as f32
+                    } else if a == 0 {
+                        x[0] + if premier == 1 { x[1] } else { 0.0 }
+                    } else {
+                        x[1] + if premier == na { x[2] } else { 0.0 }
+                    };
+                    v[a * nh + h] += guide * (p / t - v[a * nh + h]);
+                }
+            }
+        }
         v
     }
     fn categories<'b>(&self, joueur: usize, rue: usize, s: &'b Suite) -> Option<&'b Vec<u16>> {
         if rue + 3 == self.plateau.len() { None } else if rue == 1 { Some(&s.turn[joueur]) } else { Some(&s.river[joueur]) }
     }
 
-    /// Valeur de chaque main du joueur `i` sous ce nœud. `poids` > 0 : apprend ; 0 : évalue la solution moyenne.
+    /// Valeur de chaque main du joueur `i` sous ce nœud. `poids` : importance de ce tour.
     fn descend(&mut self, noeud: usize, i: usize, portee: &mut Vec<Rc<Portee>>, s: &Suite, poids: f32) -> Vec<f32> {
         let nh = self.mains[i].len();
         if (0..self.n).any(|q| q != i && portee[q].vide) {
@@ -537,10 +654,10 @@ impl Solveur {
                 v.iter_mut().zip(&s.libre[rue - 1][i]).for_each(|(x, l)| *x *= l * ech);
                 v
             }
-            Noeud::Choix { joueur, coups, debut, rue } => {
+            Noeud::Choix { joueur, coups, debut, rue, .. } => {
                 let (j, na, debut, rue) = (*joueur, coups.len(), *debut, *rue);
                 let suites: Vec<usize> = coups.iter().map(|c| c.1 as usize).collect();
-                let st = self.strategie(noeud, s, poids == 0.0);
+                let st = self.strategie(noeud, s, false);
                 let nj = self.mains[j].len();
                 let garde = portee[j].clone();
                 let mut v = vec![0.0f32; nh];
@@ -556,7 +673,7 @@ impl Solveur {
                     }
                 }
                 portee[j] = garde;
-                if j == i && poids > 0.0 {
+                if j == i {
                     let cat = if rue + 3 == self.plateau.len() { None } else if rue == 1 { Some(&s.turn[j]) } else { Some(&s.river[j]) };
                     for h in 0..nh {
                         let d = debut + cat.map_or(h, |c| c[h] as usize) * na;
@@ -566,28 +683,23 @@ impl Solveur {
                             self.cumul[d + a] += r * st[a * nh + h];
                         }
                     }
+                    if let Some((v, m)) = self.valeurs.get_mut(&noeud) {
+                        for a in 0..na {
+                            v[a * nh..(a + 1) * nh].iter_mut().zip(&par[a]).for_each(|(v, x)| *v += poids * x);
+                        }
+                        let autres: Vec<_> = (0..self.n).filter(|&q| q != i).map(|q| portee[q].masse.get_or_init(|| masse(self.n, &self.mains, &self.memes, i, q, &portee[q].w))).collect();
+                        for h in 0..nh {
+                            m[h] += poids * autres.iter().map(|x| x[h]).product::<f32>();
+                        }
+                    }
                 }
                 v
             }
         }
     }
 
-    /// Poids total des mains du joueur `q` compatibles avec chaque main du joueur `i`
     fn masse(&self, i: usize, q: usize, w: &[f32]) -> Vec<f32> {
-        let (mut total, mut carte) = (0.0f32, [0.0f32; 64]);
-        for (m, &w) in self.mains[q].iter().zip(w) {
-            total += w;
-            carte[(m.0 & 63) as usize] += w;
-            carte[(m.1 & 63) as usize] += w;
-        }
-        let mut v: Vec<f32> = self.mains[i].iter().map(|m| total - carte[(m.0 & 63) as usize] - carte[(m.1 & 63) as usize]).collect();
-        // la même main chez l'autre a été retirée deux fois
-        for &(x, y) in &self.memes[i * self.n + q] {
-            v[x as usize] += w[y as usize];
-        }
-        let bruit = total * 1e-6;
-        v.iter_mut().for_each(|x| *x = if *x > bruit { *x } else { 0.0 });
-        v
+        masse(self.n, &self.mains, &self.memes, i, q, w)
     }
 
     /// Poids des mains du joueur `q` battues par chaque main du joueur `i` (égalité : la moitié)
@@ -650,6 +762,34 @@ impl Solveur {
         v
     }
 
+    /// Verse cette solution dans l'acquis.
+    pub fn enseigne(&self, acquis: &mut Acquis) {
+        let total = |debut: usize, n: usize| self.cumul[debut..debut + n].iter().sum::<f32>();
+        let taille = |joueur: usize, rue: usize| if rue + 3 == self.plateau.len() { self.mains[joueur].len() } else if rue == 1 { TURN } else { RIVER };
+        let racine = match &self.noeuds[0] {
+            Noeud::Choix { joueur, coups, debut, rue, .. } => total(*debut, taille(*joueur, *rue) * coups.len()),
+            _ => return,
+        };
+        for n in &self.noeuds {
+            let Noeud::Choix { joueur, coups, debut, rue, contexte } = n else { continue };
+            let (na, nb) = (coups.len(), taille(*joueur, *rue));
+            let t = total(*debut, nb * na);
+            if t < 1e-4 * racine {
+                continue;
+            }
+            // un endroit rarement atteint compte moins, sans disparaître
+            let poids = (t / racine).sqrt() / t;
+            for k in 0..nb {
+                let cat = if nb == self.mains[*joueur].len() && *rue + 3 == self.plateau.len() { self.cat_ici[*joueur][k] as usize } else { k };
+                let c = &mut acquis.sommes[contexte * TURN + cat];
+                for a in 0..na {
+                    let ou = match coups[a].0 { Jeu::Fold | Jeu::Check => 0, Jeu::Call => 1, _ => 2 };
+                    c[ou] += poids * self.cumul[debut + k * na + a];
+                }
+            }
+        }
+    }
+
     /// Nœud atteint après `rang` coups de la ligne
     fn lieu(&self, rang: usize) -> Option<usize> {
         let mut noeud = 0usize;
@@ -672,11 +812,12 @@ impl Solveur {
             self.verrous.insert(k, strategie);
             self.regrets.fill(0.0);
             self.cumul.fill(0.0);
+            self.valeurs.values_mut().for_each(|v| (v.0.fill(0.0), v.1.fill(0.0)) .0);
             self.tour = 0;
         }
     }
 
-    /// Solution au `rang`-ième coup de la ligne, évaluée sur `essais` tirages.
+    /// Solution au `rang`-ième coup de la ligne ; `essais` : tirages pour l'équité.
     pub fn vue(&mut self, rang: usize, essais: usize) -> Option<Vue> {
         let mut noeud = 0usize;
         let mut portee = self.poids.clone();
@@ -700,15 +841,9 @@ impl Solveur {
             let f: Vec<_> = (0..self.n).filter(|&q| q != i).map(|q| self.masse(i, q, &portee[q])).collect();
             (0..nh).map(|h| f.iter().map(|x| x[h]).product()).collect()
         };
-        let mut ev = vec![0.0f32; coups.len() * nh];
         let mut gagne = vec![(0.0f32, 1e-12f32); nh];
         for e in 0..essais {
             let s = self.suite(e);
-            for (a, c) in coups.iter().enumerate() {
-                let mut p: Vec<_> = (0..self.n).map(|q| Portee::new(if q == i { vec![1.0; nh] } else { portee[q].clone() })).collect();
-                let v = self.descend(c.1 as usize, i, &mut p, &s, 0.0);
-                ev[a * nh..(a + 1) * nh].iter_mut().zip(v).for_each(|(e, v)| *e += v);
-            }
             let p: Vec<Vec<f32>> = (0..self.n).map(|q| portee[q].iter().enumerate().map(|(h, x)| x * s.libre[0][q][h] * s.libre[1][q][h]).collect()).collect();
             let f: Vec<_> = (0..self.n).filter(|&q| q != i).map(|q| (self.masse(i, q, &p[q]), self.bat(i, q, &p[q], &s))).collect();
             for h in 0..nh {
@@ -717,11 +852,8 @@ impl Solveur {
                 gagne[h].1 += l * f.iter().map(|x| x.0[h]).product::<f32>();
             }
         }
-        for a in 0..coups.len() {
-            for h in 0..nh {
-                ev[a * nh + h] /= essais as f32 * masse[h].max(1e-12);
-            }
-        }
+        let (v, m) = &self.valeurs[&noeud];
+        let ev = (0..coups.len() * nh).map(|k| if m[k % nh] > 0.0 { v[k] / m[k % nh] } else { 0.0 }).collect();
         let presence = (0..nh).map(|h| portee[i][h] * masse[h]).collect();
         let ranges = (0..self.n)
             .map(|q| {
@@ -759,7 +891,7 @@ mod tests {
         let p = cartes("Ks 8h 3d 5c 2h");
         let gain = |i: usize, t: &[f64], _: &[usize]| t[i];
         let r = [range("AsAd KdQd 7c6c"), range("KhJh 8c7h 9s9d AsKc"), range("5h5d QcJc KhTh KdTd")];
-        let partie = Partie { plateau: &p, joueurs: r.iter().map(|r| Joueur { tapis: 10.0, range: r.clone() }).collect(), pot: 6.0, ligne: vec![], utilite: &gain };
+        let partie = Partie { plateau: &p, joueurs: r.iter().map(|r| Joueur { tapis: 10.0, range: r.clone() }).collect(), pot: 6.0, ligne: vec![], utilite: &gain, acquis: None };
         let v = Solveur::new(&partie).vue(0, 1).unwrap();
         let mains = |r: &Vec<f32>| tous_combos().iter().filter(|c| r[index_combo(c.0, c.1)] > 0.0).map(|c| (c.0, c.1)).collect::<Vec<_>>();
         let force = |m: (Carte, Carte)| evalue(&[m.0, m.1, p[0], p[1], p[2], p[3], p[4]]);
@@ -784,13 +916,13 @@ mod tests {
         use crate::postflop::*;
         let p = cartes("Jh 8h 6c 2s Qh");
         let r = [large(0), large(1)];
-        let d = Demande { plateau: &p, ranges: [&r[0], &r[1]], pot: 1000, effectif: 2000, gains: None, ligne: &[], finesse: Finesse::Minimale, agresseur_oop: true, souvenir: None };
+        let d = Demande { plateau: &p, ranges: [&r[0], &r[1]], pot: 1000, effectif: 2000, gains: None, ligne: &[], finesse: Finesse::Minimale, agresseur_oop: true };
         let (mut j, _) = construit(&d).unwrap();
         resout(&mut j, 0.003, 300, 1 << 30, std::time::Duration::from_secs(30), &|| false, |_| {}).unwrap();
         j.back_to_root();
         j.cache_normalized_weights();
         let gain = |i: usize, t: &[f64], _: &[usize]| t[i] - 20.0;
-        let partie = Partie { plateau: &p, joueurs: r.iter().map(|r| Joueur { tapis: 20.0, range: r.clone() }).collect(), pot: 10.0, ligne: vec![], utilite: &gain };
+        let partie = Partie { plateau: &p, joueurs: r.iter().map(|r| Joueur { tapis: 20.0, range: r.clone() }).collect(), pot: 10.0, ligne: vec![], utilite: &gain, acquis: None };
         let mut s = Solveur::new(&partie);
         s.itere(300);
         let v = s.vue(0, 1).unwrap();
@@ -821,6 +953,7 @@ mod tests {
             pot: 6.0,
             ligne: vec![Jeu::Tapis(5.0), Jeu::Tapis(20.0)],
             utilite: &gain,
+            acquis: None,
         };
         let mut s = Solveur::new(&partie);
         // on suppose que les deux premiers font toujours tapis, comme pour un coup joué hors théorie

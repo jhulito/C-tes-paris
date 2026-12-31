@@ -33,7 +33,7 @@ Pour chaque main, le calcul tient compte de la position, du tapis de chacun, de 
 
 ## Limites à connaître
 
-- **Pots à 3 joueurs ou plus après le flop** : estimation (équité et cote), pas une solution. L'écran le signale.
+- **Pots à 3 joueurs ou plus après le flop** : un second solver (`src/multi.rs`) donne une solution approchée : peu de tailles de mise, mains regroupées par force après la rue étudiée. À plus de deux joueurs, la théorie n'a de toute façon pas de réponse unique. L'écran le signale.
 - **Temps de calcul** : quelques secondes pour une main jouée préflop, 5 à 60 s par rue postflop selon le PC et la profondeur. Un tournoi se traite en tâche de fond en 15 à 40 minutes.
 - **Tailles de mise** : le solver en propose quelques-unes par rue, pas toutes.
 - **Paliers de gains** : l'historique ne les contient pas, ils sont estimés. Par défaut 15 % de payés et un gain minimal de 1,5 × la part prix. À corriger dans Réglages.

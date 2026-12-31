@@ -159,7 +159,7 @@
     };
     if (vieux()) return;
     suite({ s });
-    if (deja) { suite({ s, r: deja, souvenir: true }); await garde(deja); return; }
+    if (deja && deja.decision.verdict !== 'indicatif') { suite({ s, r: deja, souvenir: true }); await garde(deja); return; }
     const structure = (await dem('reglages')).structure;
     const resout = async (p, memoire) => {
       const f = await filInstruit();

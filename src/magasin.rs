@@ -91,9 +91,12 @@ fn resumes(texte: &str) -> Vec<Resume> {
     v
 }
 
-/// La version 2 ne change que les satellites et les arbres trop gros : le reste de la 1 est bon.
+/// La version 2 ne change que les satellites et les arbres trop gros, la 3 que les coups à plusieurs : le reste est bon.
 fn valable(a: &Analyse, t: &Tournoi) -> bool {
-    a.version == VERSION || a.version == 1 && !t.satellite() && !a.alertes.iter().any(|x| x.contains("arbre trop gros"))
+    if a.version < 3 && a.decisions.iter().any(|d| d.verdict == Verdict::Indicatif) {
+        return false;
+    }
+    a.version >= 2 || a.version == 1 && !t.satellite() && !a.alertes.iter().any(|x| x.contains("arbre trop gros"))
 }
 
 impl Magasin {

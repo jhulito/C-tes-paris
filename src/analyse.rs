@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// À augmenter quand le moteur change : les anciennes analyses sont alors refaites.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -103,6 +103,17 @@ pub struct Analyse {
     pub duree_ms: u64,
 }
 
+/// Ce qui décide si une fiche de la mémoire convient.
+#[derive(Clone, Debug)]
+pub struct Rappel<'a> {
+    pub flop: &'a [Carte],
+    /// Positions (0 = premier à parler avant le flop) du joueur hors position, puis de l'autre
+    pub places: [usize; 2],
+    pub agresseur_oop: bool,
+    /// Tapis effectif / pot
+    pub spr: f32,
+}
+
 pub struct Options<'a> {
     /// 0 = réponse immédiate, 1 = première passe, 2 = approfondie, 9 = leçon (atelier)
     pub passe: u8,
@@ -115,11 +126,13 @@ pub struct Options<'a> {
     pub instinct: Option<&'a crate::instinct::Poids>,
     /// Reçoit la leçon de chaque flop résolu en entier
     pub apprend: Option<&'a (dyn Fn(Vec<crate::instinct::Exemple>) + Sync)>,
+    /// Passe 0 : fiche d'un flop déjà résolu, selon le flop, l'agresseur hors position ou non, et la profondeur
+    pub memoire: Option<&'a (dyn Fn(&Rappel) -> Option<crate::memoire::Fiche> + Sync)>,
 }
 
 impl Options<'_> {
     pub fn new(passe: u8, memoire_max: u64) -> Self {
-        Options { passe, memoire_max, economie: None, stop: &|| false, instinct: None, apprend: None }
+        Options { passe, memoire_max, economie: None, stop: &|| false, instinct: None, apprend: None, memoire: None }
     }
 }
 
@@ -581,16 +594,16 @@ fn joue_postflop(c: &Contexte, issue: &Issue, o: &Options, sortie: &mut Vec<Deci
         // La main du héros reste possible même si la théorie ne l'aurait pas amenée ici
         let max = e.ranges[h].iter().cloned().fold(0.0, f32::max).max(1e-6);
         e.ranges[h][moi] = e.ranges[h][moi].max(0.05 * max);
-        if e.vivants.len() == 2 {
+        if e.vivants.len() == 2 && std::env::var_os("V_MULTI").is_none() {
             rue_a_deux(c, &mut e, rue, plateau, &gestes, moi, agresseur, o, sortie, derniere_heros)?;
             if rue == Rue::Flop && e.flou > 0.0 {
                 alertes.push("Calcul allégé au flop (une partie des mains possibles) : un écart de 0,1 bb environ sur la suite ne veut rien dire.".into());
             }
         } else {
             if rue == Rue::Flop {
-                alertes.push(format!("Flop à {} joueurs : pas de solution exacte, estimation par équité jusqu'à ce que le coup se joue à deux.", e.vivants.len()));
+                alertes.push(format!("Flop à {} joueurs : solution approchée. À plus de deux, la théorie n'a pas de réponse unique.", e.vivants.len()));
             }
-            rue_a_plusieurs(c, &mut e, rue, plateau, &gestes, (c1, c2), sortie);
+            rue_multi(c, &mut e, rue, plateau, &gestes, moi, o, sortie, derniere_heros)?;
         }
         // Mise à jour des tapis et du pot
         let mut mis = vec![0.0f64; n];
@@ -727,6 +740,10 @@ fn rue_a_deux(
     };
     let eco = eco(Finesse::Normale, Finesse::Rapide);
     let instinct = o.instinct.filter(|_| o.passe == 0 && rue == Rue::Flop);
+    // Flop déjà résolu : sa fiche corrige le modèle livré, sur lequel elle a été établie
+    let souvenir = instinct.and(o.memoire).and_then(|f| f(&Rappel { flop: plateau, places: j, agresseur_oop: agresseur == Some(j[0]) || agresseur.is_none(), spr: (eff / e.pot) as f32 })).and_then(|f| crate::memoire::Souvenir::new(f, plateau));
+    let livre = souvenir.as_ref().map(|_| crate::instinct::base().poids());
+    let instinct = livre.as_ref().or(instinct);
     let etapes: &[(Finesse, f32, u32, u64)] = match (rue, o.passe) {
         (Rue::Flop, 0) if instinct.is_some() => &[(Finesse::Survol, 0.002, 300, 0)], // les mêmes tailles que dans les leçons
         (Rue::Turn | Rue::River, 0) => &[(Finesse::Rapide, 0.015, 60, 0)],
@@ -769,6 +786,7 @@ fn rue_a_deux(
                     ligne: &ligne,
                     finesse,
                     agresseur_oop: agresseur == Some(j[0]) || agresseur.is_none(),
+                    souvenir: souvenir.clone(),
                 };
                 construit_avec(&d, instinct)
             };
@@ -1157,192 +1175,247 @@ pub fn decrit(m: [Carte; 2], plateau: &[Carte]) -> String {
     }
 }
 
-/// Pots à plusieurs : repères d'équité et de cotes, sans prétendre à une solution.
-fn rue_a_plusieurs(c: &Contexte, e: &mut Etat, rue: Rue, plateau: &[Carte], gestes: &[(usize, &Geste)], moi: (Carte, Carte), sortie: &mut Vec<DecisionVue>) {
-    let (m, h) = (c.m, c.m.heros);
-    let mut vivants = e.vivants.clone();
-    let mut mis = vec![0.0f64; m.joueurs.len()];
-    for &(geste, g) in gestes {
-        let pot = e.pot + mis.iter().sum::<f64>();
-        let enjeu = mis.iter().cloned().fold(0.0, f64::max);
-        if g.joueur == h {
-            let adv: Vec<&Vec<f32>> = vivants.iter().filter(|&&p| p != h).map(|&p| &e.ranges[p]).collect();
-            let eq = equite_multi(moi, plateau, &adv);
-            let payer = (enjeu - mis[h]).min(e.base[h] - mis[h]).max(0.0);
-            let nom_rue = ["Préflop", "Flop", "Turn", "River"][rue as usize];
-            let quoi = decrit([moi.0, moi.1], plateau);
-            let mut textes = vec![format!("Tu as {quoi}, avec environ {} d'équité contre {} adversaires.", pct(eq), adv.len())];
-            let (choix, jouee, meilleure);
-            if payer > 1e-9 {
-                let cote = payer / (pot + payer);
-                let ev = eq as f64 * (pot + payer) - payer;
-                textes.push(format!("Il faut {} pour payer. {}", pct(cote as f32), if ev > 0.03 * pot {
-                    "Payer au minimum est justifié."
-                } else if ev < -0.03 * pot {
-                    "Sans tirage ni bluff crédible, se coucher est raisonnable."
-                } else {
-                    "La décision est proche."
-                }));
-                choix = vec![
-                    Choix { nom: "Fold".into(), genre: "fold".into(), freq: 0.0, ev: 0.0, freq_range: 0.0 },
-                    Choix { nom: "Continuer".into(), genre: "call".into(), freq: 0.0, ev: ev as f32, freq_range: 0.0 },
-                ];
-                jouee = (g.coup != Coup::Fold) as usize;
-                meilleure = (ev > 0.0) as usize;
-            } else {
-                let juste = 1.0 / (adv.len() as f32 + 1.0);
-                textes.push(if eq > 1.35 * juste {
-                    "C'est nettement plus que ta part : miser pour la valeur est naturel.".into()
-                } else {
-                    "À plusieurs, on bluffe beaucoup moins : checker souvent est la norme.".to_string()
-                });
-                choix = vec![
-                    Choix { nom: "Check".into(), genre: "check".into(), freq: 0.0, ev: 0.0, freq_range: 0.0 },
-                    Choix { nom: "Miser".into(), genre: "mise".into(), freq: 0.0, ev: 0.0, freq_range: 0.0 },
-                ];
-                jouee = (g.coup != Coup::Check) as usize;
-                meilleure = jouee;
-            }
-            sortie.push(DecisionVue {
-                rue,
-                geste,
-                titre: format!("{nom_rue} à {} joueurs", vivants.len()),
-                choix,
-                jouee,
-                meilleure,
-                perte: 0.0,
-                pot: pot as f32,
-                verdict: Verdict::Indicatif,
-                main: format!("{}{}", ecrire_carte(moi.0), ecrire_carte(moi.1)),
-                equite: Some(eq),
-                cote: (payer > 1e-9).then(|| (payer / (pot + payer)) as f32),
-                grille: None,
-                adverse: None,
-                nom_adverse: None,
-                reference: None,
-                en_jetons: None,
-                textes,
-                precision: None,
-            });
-        }
-        let x = g.total / m.bb;
-        match g.coup {
-            Coup::Fold => vivants.retain(|&p| p != g.joueur),
-            _ => {
-                let ajout = (x - mis[g.joueur]).max(0.0);
-                filtre(&mut e.ranges[g.joueur], plateau, g.coup, ajout / (pot + ajout));
-            }
-        }
-        mis[g.joueur] = x;
-    }
-}
-
-/// Rétrécit une range selon l'action, d'après la force relative des mains sur ce tableau.
-fn filtre(range: &mut [f32], plateau: &[Carte], coup: Coup, cote: f64) {
-    let pris: u64 = plateau.iter().map(|&c| 1u64 << c).sum();
-    let mut mains: Vec<(f64, usize)> = vec![];
-    let mut tirage = std::collections::HashSet::new();
-    for (a, b, _) in tous_combos() {
-        let i = index_combo(a, b);
-        if pris & (1 << a | 1 << b) != 0 {
-            range[i] = 0.0;
-        } else if range[i] > 0.0 {
-            let mut t = plateau.to_vec();
-            t.extend([a, b]);
-            mains.push((evalue(&t) as f64, i));
-            if plateau.len() < 5 && decrit([a, b], plateau).contains("tirage") {
-                tirage.insert(i);
-            }
-        }
-    }
-    mains.sort_by(|x, y| y.0.total_cmp(&x.0));
-    let tot: f32 = mains.iter().map(|m| range[m.1]).sum();
-    let mut vu = 0.0;
-    for (_, i) in mains {
-        let q = ((vu + range[i] * 0.5) / tot.max(1e-9)) as f64; // 0 = meilleure main
-        vu += range[i];
-        let fort = |seuil: f64| (1.0 / (1.0 + ((q - seuil) / 0.06).exp())) as f32;
-        let k = match coup {
-            Coup::Check => 1.0 - 0.6 * fort(0.2),
-            Coup::Call => fort(1.0 - 1.4 * cote).max(if tirage.contains(&i) { 0.9 } else { 0.03 }) * (1.0 - 0.4 * fort(0.05)),
-            Coup::Mise => fort(0.35).max(if tirage.contains(&i) { 0.6 } else { 0.15 }),
-            Coup::Relance => fort(0.12).max(if tirage.contains(&i) { 0.35 } else { 0.03 }),
-            Coup::Fold => 0.0,
-        };
-        range[i] *= k;
-    }
-}
-
-/// Équité par tirage aléatoire contre plusieurs ranges.
-fn equite_multi(moi: (Carte, Carte), plateau: &[Carte], ranges: &[&Vec<f32>]) -> f32 {
-    let mut x = 0x2545_F491_4F6C_DD1Du64;
-    let mut alea = move || {
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        (x >> 11) as f64 / (1u64 << 53) as f64
-    };
-    let base: u64 = plateau.iter().chain([&moi.0, &moi.1]).map(|&c| 1u64 << c).sum();
-    let combos = tous_combos();
-    let cumuls: Vec<Vec<(f64, Carte, Carte)>> = ranges
+/// Rue à trois joueurs et plus : solution approchée, jusqu'à la river (`crate::multi`).
+#[allow(clippy::too_many_arguments)]
+fn rue_multi(c: &Contexte, e: &mut Etat, rue: Rue, plateau: &[Carte], gestes: &[(usize, &Geste)], moi: usize, o: &Options, sortie: &mut Vec<DecisionVue>, derniere_heros: usize) -> Result<(), String> {
+    use crate::multi::*;
+    let (m, h, n) = (c.m, c.m.heros, c.m.joueurs.len());
+    let mut j = e.vivants.clone();
+    j.sort_by_key(|&p| rang_postflop(n, p));
+    let ligne: Vec<Jeu> = gestes
         .iter()
-        .map(|r| {
-            let mut s = 0.0;
-            combos
-                .iter()
-                .filter(|&&(a, b, _)| base & (1 << a | 1 << b) == 0)
-                .filter_map(|&(a, b, _)| {
-                    let w = r[index_combo(a, b)] as f64;
-                    (w > 0.0).then(|| {
-                        s += w;
-                        (s, a, b)
-                    })
-                })
-                .collect()
+        .map(|(_, g)| {
+            let x = g.total / m.bb;
+            match g.coup {
+                Coup::Fold => Jeu::Fold,
+                Coup::Check => Jeu::Check,
+                Coup::Call => Jeu::Call,
+                _ if g.tapis || x >= e.base[g.joueur] - 1e-6 => Jeu::Tapis(x),
+                _ => Jeu::Mise(x),
+            }
         })
         .collect();
-    if cumuls.iter().any(|c| c.is_empty()) {
-        return 0.5;
-    }
-    let (mut gagne, mut total) = (0.0, 0.0);
-    'essai: for _ in 0..12000 {
-        let mut pris = base;
-        let mut mains = vec![];
-        for c in &cumuls {
-            let u = alea() * c.last().unwrap().0;
-            let &(_, a, b) = &c[c.partition_point(|x| x.0 < u).min(c.len() - 1)];
-            if pris & (1 << a | 1 << b) != 0 {
-                continue 'essai;
+    let cf = &c.cfg.cout_futur;
+    let brute = |i: usize, t: &[f64], sortis: &[usize]| {
+        let mut v = e.base.clone();
+        for (k, &p) in j.iter().enumerate() {
+            v[p] = t[k];
+        }
+        let prime = sortis.iter().map(|&k| c.primes[j[k]]).sum();
+        for x in 0..n {
+            v[x] = if v[x] > 1e-6 { (v[x] - cf[x]).max(v[x] * 0.25) } else { 0.0 };
+        }
+        c.modele.utilite(&v, j[i], &c.primes, prime)
+    };
+    // en bb, par rapport à « j'abandonne tout de suite »
+    let tapis: Vec<f64> = j.iter().map(|&p| e.base[p]).collect();
+    let echelle: Vec<(f64, f64)> = (0..j.len())
+        .map(|i| {
+            let avec = |q: Option<usize>| {
+                let mut t = tapis.clone();
+                match q {
+                    Some(q) => t[q] += e.pot,
+                    None => (0..t.len()).filter(|&q| q != i).for_each(|q| t[q] += e.pot / (j.len() - 1) as f64),
+                }
+                brute(i, &t, &[])
+            };
+            let zero = avec(None);
+            (zero, ((avec(Some(i)) - zero) / e.pot).max(1e-12))
+        })
+        .collect();
+    let connus = std::cell::RefCell::new(std::collections::HashMap::new());
+    let utilite = |i: usize, t: &[f64], sortis: &[usize]| {
+        let cle: Vec<i64> = t.iter().map(|x| (x * 1000.0).round() as i64).chain([i as i64, sortis.iter().map(|k| 1 << k).sum()]).collect();
+        *connus.borrow_mut().entry(cle).or_insert_with(|| (brute(i, t, sortis) - echelle[i].0) / echelle[i].1)
+    };
+    let p = Partie {
+        plateau,
+        joueurs: j.iter().map(|&p| Joueur { tapis: e.base[p], range: e.ranges[p].clone() }).collect(),
+        pot: e.pot,
+        ligne,
+        utilite: &utilite,
+    };
+    let (budget, tours, essais) = match o.passe {
+        0 | 9 => (2500, 250, 40),
+        1 => (12_000, 1200, 200),
+        _ => (60_000, 4000, 500),
+    };
+    let depart = crate::horloge::Instant::now();
+    let mut s = Solveur::new(&p);
+    let resout = |s: &mut Solveur| {
+        let t = crate::horloge::Instant::now();
+        for _ in 0..tours / 10 {
+            if (o.stop)() {
+                return Err("interrompu".to_string());
             }
-            pris |= 1 << a | 1 << b;
-            mains.push((a, b));
-        }
-        let mut t = plateau.to_vec();
-        while t.len() < 5 {
-            let c = (alea() * 52.0) as u8;
-            if pris & (1 << c) == 0 {
-                pris |= 1 << c;
-                t.push(c);
+            s.itere(10);
+            if t.elapsed().as_millis() > budget {
+                break;
             }
         }
-        let force = |a: Carte, b: Carte| {
-            let mut v = t.clone();
-            v.extend([a, b]);
-            evalue(&v)
-        };
-        let f = force(moi.0, moi.1);
-        let (mut egal, mut battu) = (1.0, false);
-        for (a, b) in mains {
-            let g = force(a, b);
-            battu |= g > f;
-            egal += (g == f) as u32 as f64;
+        Ok(())
+    };
+    resout(&mut s)?;
+    let mut mis = vec![0.0f64; n];
+    let mut vivants = e.vivants.clone();
+    for (rang, &(geste, g)) in gestes.iter().enumerate() {
+        if geste > derniere_heros {
+            break;
         }
-        total += 1.0;
-        if !battu {
-            gagne += 1.0 / egal;
+        let sien = g.joueur == h;
+        let Some(mut v) = s.vue(rang, if sien { essais } else { 1 }) else { break };
+        let Some(joue) = s.joue(rang) else { break };
+        let nh = v.mains.len();
+        let tot: f32 = v.presence.iter().sum::<f32>().max(1e-12);
+        let f: f32 = (0..nh).map(|k| v.presence[k] * v.strategie[joue * nh + k]).sum::<f32>() / tot;
+        if f < 0.015 && geste < derniere_heros {
+            // coup que la théorie ne joue pas : range plausible, puis on recalcule la suite
+            if !sien {
+                v = s.vue(rang, 40).unwrap();
+            }
+            let mut ordre: Vec<usize> = (0..nh).collect();
+            ordre.sort_by(|&a, &b| v.equite[a].total_cmp(&v.equite[b]));
+            let mut pris = 0.0;
+            let mut st = v.strategie.clone();
+            for k in ordre {
+                let q = (pris + 0.5 * v.presence[k]) / tot;
+                pris += v.presence[k];
+                let a = match v.coups[joue] { Jeu::Check => Action::Check, Jeu::Call => Action::Call, _ => Action::AllIn(0) };
+                let x = if sien && index_combo(v.mains[k].0, v.mains[k].1) == moi { 1.0 } else { frequence_supposee(&a, q) };
+                let autres = (1.0 - v.strategie[joue * nh + k]).max(1e-6);
+                for b in 0..v.coups.len() {
+                    st[b * nh + k] = if b == joue { x } else { v.strategie[b * nh + k] * (1.0 - x) / autres };
+                }
+            }
+            if sien {
+                sortie.push(vue_multi(c, e, rue, plateau, &v, joue, &mis, &vivants, &j, geste, moi));
+            }
+            s.impose(rang, st);
+            resout(&mut s)?;
+            v = match s.vue(rang, 1) { Some(v) => v, None => break };
+        } else if sien {
+            sortie.push(vue_multi(c, e, rue, plateau, &v, joue, &mis, &vivants, &j, geste, moi));
+        }
+        let p = g.joueur;
+        let max = (0..nh).map(|k| v.ranges[v.joueur][index_combo(v.mains[k].0, v.mains[k].1)] * v.strategie[joue * nh + k]).fold(1e-30f32, f32::max);
+        let mut r = vec![0.0f32; 1326];
+        for (k, x) in v.mains.iter().enumerate() {
+            let i = index_combo(x.0, x.1);
+            let y = v.ranges[v.joueur][i] * v.strategie[joue * nh + k] / max;
+            r[i] = if y < 0.005 { 0.0 } else { y };
+        }
+        if g.coup == Coup::Fold {
+            vivants.retain(|&q| q != p);
+        } else {
+            e.ranges[p] = r;
+        }
+        mis[p] = g.total / m.bb;
+    }
+    if std::env::var_os("LABO_POKER_CHRONO").is_some() {
+        eprintln!("{rue:?} à {} : {} nœuds, {:?}", j.len(), s.nb_noeuds(), depart.elapsed());
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn vue_multi(c: &Contexte, e: &Etat, rue: Rue, plateau: &[Carte], v: &crate::multi::Vue, jouee: usize, mis: &[f64], vivants: &[usize], j: &[usize], geste: usize, moi: usize) -> DecisionVue {
+    use crate::multi::Jeu;
+    let h = c.m.heros;
+    let (nh, na) = (v.mains.len(), v.coups.len());
+    let k = v.mains.iter().position(|x| index_combo(x.0, x.1) == moi).expect("main du héros dans la range");
+    let pot = e.pot + mis.iter().sum::<f64>();
+    let enjeu = mis.iter().cloned().fold(0.0, f64::max);
+    let payer = (enjeu - mis[h]).min(e.base[h] - mis[h]).max(0.0);
+    let tot: f32 = v.presence.iter().sum::<f32>().max(1e-12);
+    let choix: Vec<Choix> = (0..na)
+        .map(|a| {
+            let (nom, genre) = match v.coups[a] {
+                Jeu::Fold => ("Fold".to_string(), "fold"),
+                Jeu::Check => ("Check".into(), "check"),
+                Jeu::Call => ("Call".into(), "call"),
+                Jeu::Mise(x) if enjeu > 1e-9 => (format!("Relance à {} bb", bb(x)), "relance"),
+                Jeu::Mise(x) => (format!("Mise {} bb ({} pot)", bb(x), pct((x / pot) as f32)), "mise"),
+                Jeu::Tapis(x) => (format!("Tapis {} bb", bb(x)), "tapis"),
+            };
+            Choix { nom, genre: genre.into(), freq: v.strategie[a * nh + k], ev: v.ev[a * nh + k], freq_range: (0..nh).map(|i| v.presence[i] * v.strategie[a * nh + i]).sum::<f32>() / tot }
+        })
+        .collect();
+    let meilleure = (0..na).max_by(|&a, &b| choix[a].ev.total_cmp(&choix[b].ev)).unwrap();
+    let perte = (choix[meilleure].ev - choix[jouee].ev).max(0.0);
+    const FLOU: f32 = 0.03;
+    let verdict = juge(perte, choix[jouee].freq, pot as f32, FLOU);
+    let perte = if verdict == Verdict::Parfait { 0.0 } else { perte };
+    let mut par_classe = vec![vec![0.0f32; 169]; na];
+    let mut simple = par_classe.clone();
+    let (mut masse, mut nb) = (vec![0.0f32; 169], vec![0.0f32; 169]);
+    for (i, x) in v.mains.iter().enumerate() {
+        let z = classe(x.0, x.1);
+        masse[z] += v.presence[i];
+        nb[z] += 1.0;
+        for a in 0..na {
+            par_classe[a][z] += v.presence[i] * v.strategie[a * nh + i];
+            simple[a][z] += v.strategie[a * nh + i];
         }
     }
-    (gagne / f64::max(total, 1.0)) as f32
+    for a in 0..na {
+        for z in 0..169 {
+            par_classe[a][z] = if masse[z] > 1e-5 * tot { par_classe[a][z] / masse[z] } else { simple[a][z] / nb[z].max(1.0) };
+        }
+    }
+    let agrege = |q: usize| {
+        let mut r = vec![0.0f32; 169];
+        for b in 1..52u8 {
+            for a in 0..b {
+                r[classe(a, b)] += v.ranges[q][index_combo(a, b)] / combos_classe(classe(a, b)) as f32;
+            }
+        }
+        let max = r.iter().cloned().fold(1e-12, f32::max);
+        coder(&r.iter().map(|x| x / max).collect::<Vec<_>>())
+    };
+    let equite = v.equite[k];
+    let [c1, c2] = c.m.joueurs[h].cartes.unwrap();
+    let autres: Vec<usize> = vivants.iter().copied().filter(|&p| p != h).collect();
+    // celui qui mise, sinon celui qui parle en dernier
+    let adv = *autres.iter().max_by(|&&a, &&b| mis[a].total_cmp(&mis[b]).then(rang_postflop(c.m.joueurs.len(), a).cmp(&rang_postflop(c.m.joueurs.len(), b)))).unwrap();
+    let quoi = decrit([c1, c2], plateau);
+    let dom = (0..na).max_by(|&a, &b| choix[a].freq.total_cmp(&choix[b].freq)).unwrap();
+    let mut textes = vec![if choix[dom].freq > 0.95 {
+        format!("Tu as {quoi}. La solution est nette : {}.", choix[dom].nom.to_lowercase())
+    } else {
+        format!("Tu as {quoi}. La solution mélange : {}.", choix.iter().filter(|x| x.freq > 0.05).map(|x| format!("{} {}", x.nom.to_lowercase(), pct(x.freq))).collect::<Vec<_>>().join(", "))
+    }];
+    if perte > 0.02 {
+        textes.push(format!("{} coûte {} bb par rapport à {}.", choix[jouee].nom, bb(perte as f64), choix[meilleure].nom.to_lowercase()));
+    }
+    let cote = (payer > 1e-9).then(|| (payer / (pot + payer)) as f32);
+    let noms = autres.iter().map(|&p| c.noms[p]).collect::<Vec<_>>().join(", ");
+    textes.push(match cote {
+        Some(ct) => format!("{} d'équité contre {noms}, {} nécessaires pour payer en jetons.", pct(equite), pct(ct)),
+        None => format!("Ta main a {} d'équité contre {noms} (part égale : {}).", pct(equite), pct(1.0 / (autres.len() + 1) as f32)),
+    });
+    let nom_rue = ["Préflop", "Flop", "Turn", "River"][rue as usize];
+    let place = j.iter().position(|&p| p == adv).unwrap();
+    DecisionVue {
+        rue,
+        geste,
+        titre: if payer > 1e-9 { format!("{nom_rue} à {} joueurs : face à {} bb dans {} bb", vivants.len(), bb(payer), bb(pot - payer)) } else { format!("{nom_rue} à {} joueurs : à toi de parler", vivants.len()) },
+        choix,
+        jouee,
+        meilleure,
+        perte,
+        pot: pot as f32,
+        verdict,
+        main: format!("{}{}", ecrire_carte(c1), ecrire_carte(c2)),
+        equite: Some(equite),
+        cote,
+        grille: Some(Grille { actions: par_classe.iter().map(|v| coder(v)).collect(), presence: agrege(v.joueur) }),
+        adverse: Some(agrege(place)),
+        nom_adverse: Some(c.noms[adv].to_string()),
+        reference: None,
+        en_jetons: None,
+        textes,
+        precision: None,
+    }
 }
 
 /// Stratégie à chaque décision du flop, avec un peu de hasard pour voir aussi les coups rares.
@@ -1380,12 +1453,5 @@ mod tests {
         assert_eq!(d("Qh Qd", "7s 6d 2c"), "une overpair (dames)");
         assert_eq!(d("3h 2d", "As Ks Qd Jc Ts"), "le tableau, sans l'améliorer");
         assert_eq!(d("Ah 4d", "7s 7d 2c"), "rien de plus que la paire du tableau");
-    }
-    #[test]
-    fn equite_a_plusieurs() {
-        let m = c("Ah Ad");
-        let tout = vec![1.0f32; 1326];
-        let e = equite_multi((m[0], m[1]), &[], &[&tout, &tout]);
-        assert!((e - 0.734).abs() < 0.02, "{e}"); // AA contre deux mains au hasard : 73,4 %
     }
 }

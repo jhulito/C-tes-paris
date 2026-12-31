@@ -136,7 +136,7 @@ Phrase : `;
     return [
       q.souci && h('div.alerte', {}, q.souci),
       x && h('section.solution', { 'aria-live': 'polite' }, h('p.verdict', {}, r.titre), h('p', {}, r.suite),
-        h('p.petit.doux', {}, v.precis === 'encours' ? 'Réponse rapide. Le calcul complet la vérifie.' : v.precis === 'impossible' ? 'Réponse rapide. Le calcul complet n’a pas pu aller au bout sur cet appareil.' : v.souvenir ? 'Déjà résolue : réponse gardée en mémoire.' : 'Vérifiée par le calcul complet.')),
+        h('p.petit.doux', {}, v.precis === 'encours' ? 'Réponse rapide. Le calcul complet la vérifie.' : v.precis === 'impossible' ? 'Réponse rapide. Le calcul complet n’a pas pu aller au bout sur cet appareil.' : v.souvenir ? 'Déjà résolue : réponse gardée en mémoire.' : 'Vérifiée par le calcul complet.', / joueurs : /.test(x.titre) && ' À plus de deux joueurs, c’est une solution approchée.')),
       x && h('div.actions', {}, h('button', { onclick: () => dit(`${r.titre}. ${r.suite}`) }, 'Écouter'), h('button', { onclick: nouvelle }, 'Autre question')),
       q.attente && h('p.doux', { role: 'status' }, q.attente + '…'),
       v?.s && [h('h2', {}, 'Ce que j’ai compris'), compris(v), h('p.petit.doux', {}, 'Pas ça ? Corrige ta phrase plus haut et relance.')],

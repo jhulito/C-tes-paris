@@ -324,7 +324,7 @@
     const premier = await nuage.divers.doc('reglages').get().catch(() => null);
     if (premier?.exists) { await appliqueReglages(JSON.parse(premier.data().json)); range('divers', 'reglages', reglages); }
     nuage.divers.doc('efface').onSnapshot((s) => { if (!s.metadata.hasPendingWrites) enFile(() => voitEfface(s)); }, ko);
-    // Ce que les autres appareils ont appris, et Winamax ouvert sur l'ordinateur
+    // Ce que les autres appareils ont appris, et la partie en cours sur l'ordinateur
     for (const d of (await nuage.divers.get().catch(() => ({ docs: [] }))).docs) if (d.id.startsWith('savoir-') && d.id !== 'savoir-' + appareil) savoir.autres.set(d.id, d.data());
     await instruit();
     if (savoir.moi) envoieSavoir();
@@ -494,13 +494,37 @@
     if (ouvert) arreteCalculs(); else planifie();
     route();
   }
-  /** Jamais en même temps que Winamax : tout s'arrête tant que leur logiciel est ouvert. */
+  // Winamax ajoute chaque main à l'historique dès qu'elle est finie, et écrit un résumé à la sortie du tournoi.
+  const REPIT = 15 * 60e3;
+  let vuJeu = 0, jeu = true;
+  /** Winamax est ouvert : une partie est-elle en cours ? Dans le doute, oui. */
+  async function partieEnCours() {
+    if (Date.now() - vuJeu < 14000) return jeu;
+    try {
+      const { trouve, vu, souci } = await listeHistoriques();
+      // Le nom commence par la date de départ : seuls les tournois d'hier et d'aujourd'hui peuvent encore tourner
+      const jour = (n) => { const d = new Date(Date.now() - n * 86400e3); return d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0'); };
+      const ages = [jour(0), jour(1), jour(-1)], date = async (n) => trouve.has(n) ? (await bureau.fs.stat(trouve.get(n))).mtimeMs : 0;
+      let joue = !vu || !!souci;
+      for (const n of trouve.keys()) {
+        if (joue) break;
+        if (/_summary\.txt$/i.test(n) || /^\d{8}_/.test(n) && !ages.includes(n.slice(0, 8))) continue;
+        const m = await date(n);
+        if (Date.now() - m < REPIT && await date(n.replace(/\.txt$/i, '_summary.txt')) < m - 30000) joue = true;
+      }
+      jeu = joue;
+    } catch { jeu = true; }
+    vuJeu = Date.now();
+    return jeu;
+  }
+  /** Jamais pendant une partie : tout s'arrête tant qu'un tournoi tourne dans Winamax. */
   async function surveille() {
     let ouvert = false;
     try {
       const r = await bureau.childProcess.exec(plateforme === 'win32' ? 'tasklist /fo csv /nh' : 'ps -axo comm=', { timeout: 4000 });
       ouvert = /winamax/i.test(r.stdout);
       etat.app.aveugle = !r.stdout;
+      if (ouvert) ouvert = await partieEnCours(); else vuJeu = 0;
     } catch { etat.app.aveugle = true; }
     if (nuage && (ouvert ? Date.now() - signale > 240000 : signale)) {
       signale = ouvert ? Date.now() : 0;

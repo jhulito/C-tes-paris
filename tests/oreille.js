@@ -32,6 +32,8 @@ const cas = [
   ['bouton AJo, 30bb, folds jusqu\'à moi', 'BTN AJo moi=30 |'],
   ['Je suis en big blind avec un as et un neuf dépareillés, 16 blindes, le bouton fait tapis, lui il a 13 blindes', 'BB A9o moi=16 BTN=13 | BTN tapis'],
   ['BTN vs BB, 30bb, J\'ai TT, je relance 2.1, il call, flop K 7 2 rainbow, il check, je cbet 30%, il check raise à 5 blindes', 'BTN TT tous=30 | moi relance 2.1bb, BB call | K72 arc-en-ciel | flop BB check, flop moi mise 0.3pot, flop BB relance 5bb'],
+  ["J'ai 23 blindes, je suis au cut-off, j'ai As 7 off, personne n'a rien fait, qu'est-ce que je fais?", 'CO A7o moi=23 |'],
+  ["J'ai 34,3 blindes, la moyenne est à 29,9 blindes, je suis en grosse blinde, j'ai 6-3 off. Le bouton fait tapis pour 1,3 blindes", 'BB 63o moi=34.3 BTN=1.3 | BTN tapis'],
   // Mots abîmés par la dictée du téléphone
   ['Je suis au cote of avec ça roi suitede 25 bébés le bouton tribut à 6 blindes', 'CO AKs moi=25 | moi relance, BTN relance 6bb'],
   ['Je suis à la big blaine avec valet dis de cœur, 30 blinder, UTJ open à 2, je colle. Flotte as de cœur sept de cœur 2 de pique, je chaque, il si bête un tiers du pot', 'BB JhTh moi=30 | UTG relance 2bb, moi call | Ah7h2s | flop moi check, flop UTG mise 0.33pot'],

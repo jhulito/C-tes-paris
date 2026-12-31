@@ -76,6 +76,8 @@ const ecoute = (() => {
     let s = nettoie(t);
     const r = (a, b) => { s = s.replace(a, b); };
     for (const [a, b] of ABIME) r(a, b);
+    // la moyenne du tournoi n'est le tapis de personne
+    r(/ (la |le |l )?(moyenne|average|tapis moyen|stack moyen)( du tournoi| de la table| des tapis| des stacks)?( est| etait| c est)?( a| de| d)?( environ)? \d+(\.\d+)?( blindes?| b b| bb)? /g, ' , ');
     // la question elle-même
     r(/ (qu est ce que|c est quoi|que|quoi|quelle|quel) (je |il |est |on )*(dois |doit |faut |faudrait |peux |devrais )*(je |faire|fais|jouer|joue|la solution|le mieux|la theorie|le meilleur coup|la meilleure action)( je| faire)*( ici| la| maintenant)? /g, ' , ');
     r(/ (je (fais|dois faire|joue|peux faire)|on fait|dois je faire|fais je|faut faire|je dois) (quoi|comment)( ici| la| maintenant)? /g, ' , ');

@@ -63,7 +63,7 @@ AGPL-3.0, comme `postflop-solver` (Wataru Inariba), copié dans `vendor/` avec d
 
 `outils/page.sh` assemble dans `dist/page` une page web où le solver tourne dans le navigateur (WebAssembly, iOS 16.4 ou plus récent) : aucun ordinateur à laisser allumé. On y dépose les fichiers d'historique ; ils sont gardés sur l'appareil et, si l'hébergeur le propose (`claude.use("db")`), dans un espace privé partagé entre les appareils.
 
-Installée comme app depuis l'app Claude pour ordinateur (`claude.use("desktop")`), la page lit elle-même les dossiers « history » de Winamax, au démarrage puis chaque minute. Elle ne fait que lister et lire les `.txt`, et lancer `ps -axo comm=` pour savoir si Winamax est ouvert ; dans ce cas, tout s'arrête et rien ne s'affiche. Aucune connexion au compte Winamax. Le bouton « Chercher dans tout l'ordinateur » lance une recherche (`find`) des fichiers `*_holdem_*.txt` dans le dossier personnel, sans rien modifier.
+Installée comme app depuis l'app Claude pour ordinateur (`claude.use("desktop")`), la page lit elle-même les dossiers « history » de Winamax, au démarrage puis chaque minute. Elle ne fait que lister et lire les `.txt`, et lancer `ps -axo comm=` pour savoir si Winamax est ouvert. S'il l'est et qu'une partie est en cours, tout s'arrête et rien ne s'affiche : un historique a changé depuis moins de 15 minutes sans que le résumé de fin de tournoi ait suivi, ou bien les fichiers sont illisibles. Limite : la toute première main d'un tournoi n'est pas encore enregistrée, donc pas détectée. Aucune connexion au compte Winamax. Le bouton « Chercher dans tout l'ordinateur » lance une recherche (`find`) des fichiers `*_holdem_*.txt` dans le dossier personnel, sans rien modifier.
 
 Winamax n'enregistre sur l'ordinateur que les mains qui y sont jouées. Pour celles du téléphone, il faut demander l'historique depuis son compte sur winamax.fr ; le fichier reçu s'ajoute tel quel, même en `.zip`. Essayé avec 30 000 mains.
 
@@ -71,7 +71,7 @@ Différences avec la version ordinateur :
 
 - au flop, seule une partie des combos est résolue pour tenir en mémoire : les écarts d'environ 0,1 bb ne sont pas significatifs, et les verdicts en tiennent compte ;
 - la page doit rester ouverte pendant les calculs ;
-- pas de labo, mais un écran « Question » : on décrit une situation à voix haute ou au clavier, la solution s'affiche et peut être lue. La phrase est comprise sur l'appareil (`web/page/oreille.js`, testé par `node tests/oreille.js`) ; si elle est confuse, elle seule est envoyée à Claude quand l'hébergeur le propose. Pour des mains déjà jouées, jamais pendant une partie : l'app sur ordinateur signale que Winamax est ouvert, et la page se ferme alors aussi sur le téléphone. Si l'app n'est pas ouverte, rien ne peut le détecter.
+- pas de labo, mais un écran « Question » : on décrit une situation à voix haute ou au clavier, la solution s'affiche et peut être lue. La phrase est comprise sur l'appareil (`web/page/oreille.js`, testé par `node tests/oreille.js`) ; si elle est confuse, elle seule est envoyée à Claude quand l'hébergeur le propose. Pour des mains déjà jouées, jamais pendant une partie : l'app sur ordinateur signale qu'une partie est en cours, et la page se ferme alors aussi sur le téléphone. Si l'app n'est pas ouverte, rien ne peut le détecter.
 
 ### Réponses rapides et apprentissage
 

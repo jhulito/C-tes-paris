@@ -39,13 +39,13 @@ function contenuLiaison(a) {
   const c = h('input', { id: 'chemin', value: a.chemin, placeholder: '/Users/…/history', autocapitalize: 'off', spellcheck: false });
   const autre = h('details', { open: a.souci === 'absent' }, h('summary', {}, 'Indiquer un autre dossier'), h('label', {}, 'Chemin du dossier « history »', c), h('p', {}, h('button', { onclick: () => moteur.relieWinamax(c.value) }, 'Utiliser ce dossier')));
   if (!a.relie) {
-    return [h('p', {}, 'L’app peut lire toute seule les tournois que Winamax a enregistrés sur cet ordinateur. Claude va te demander une autorisation large, l’accès complet à l’ordinateur. Labo Poker s’en sert seulement pour lire ces fichiers et vérifier que Winamax est fermé.'),
+    return [h('p', {}, 'L’app peut lire toute seule les tournois que Winamax a enregistrés sur cet ordinateur. Claude va te demander une autorisation large, l’accès complet à l’ordinateur. Labo Poker s’en sert seulement pour lire ces fichiers et vérifier que tu n’es pas en train de jouer.'),
       h('div.actions', {}, h('button.fort', { onclick: () => moteur.relieWinamax() }, 'Relier Winamax')), autre];
   }
   return [h('p', {}, a.souci === 'absent' ? 'Aucun dossier d’historique trouvé. Joue une main sur Winamax, ou indique le dossier.'
     : a.souci === 'refus' ? `Une partie du dossier n’a pas pu être lue (${a.detail}).`
       : a.lu ? `Relié à Winamax : ${fmt(a.fichiers, 0)} fichiers de tournoi, vérifiés à ${new Date(a.lu).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}.` : 'Relié à Winamax. Première lecture en cours.'),
-  a.aveugle && h('div.alerte', {}, 'L’app n’arrive pas à voir si Winamax est ouvert. Ferme-la avant de jouer.'),
+  a.aveugle && h('div.alerte', {}, 'L’app n’arrive pas à voir si tu joues sur Winamax. Ferme-la avant de jouer.'),
   h('div.actions', {}, h('button', { disabled: !!a.cherche, onclick: () => moteur.chercheAilleurs() }, a.cherche ? 'Recherche en cours…' : 'Chercher dans tout l’ordinateur')), autre];
 }
 function import_() {
@@ -108,9 +108,9 @@ PAGES.reglages = async () => {
       moteur.etat.niveau.ecart != null && ` Sur les derniers, il s’était trompé en moyenne de ${fmt(100 * moteur.etat.niveau.ecart, 0)} % du pot en estimant la suite d’une main.`)],
     h('h2', {}, 'Tes données'), h('p', {}, 'Tes historiques et tes analyses sont gardés sur cet appareil et dans l’espace privé de cette page, lié à ton compte Claude. C’est ce qui relie ton Mac et ton téléphone.'),
     h('div.actions', {}, h('button', { onclick: () => { sur.hidden = false; } }, 'Effacer mes données'), sur),
-    h('h2', {}, 'Règles d’utilisation'), h('p', {}, 'Le règlement de Winamax interdit les solvers pendant le jeu, y compris sur un autre appareil. Quand l’app de ton ordinateur est ouverte, elle ferme aussi cette page pendant que Winamax tourne. Sinon la page ne voit rien : ferme-la avant de jouer.')];
+    h('h2', {}, 'Règles d’utilisation'), h('p', {}, 'Le règlement de Winamax interdit les solvers pendant le jeu, y compris sur un autre appareil. Quand l’app de ton ordinateur est ouverte, elle ferme aussi cette page pendant que tu joues : elle le voit aux mains que Winamax enregistre, donc à partir de la première main finie. Le reste du temps, tu peux garder Winamax ouvert pour revoir ton historique, mais Winamax peut regarder quels programmes tournent à côté du sien. Le plus sûr reste de quitter Labo Poker avant de jouer. Sans l’app, la page ne voit rien : ferme-la avant de jouer.')];
 };
-// Dans l'app sur ordinateur, rien ne s'affiche tant que Winamax est ouvert
+// Rien ne s'affiche tant qu'une partie est en cours sur l'ordinateur
 for (const [k, f] of Object.entries(PAGES)) {
-  PAGES[k] = async (...a) => moteur.etat.verrou ? [h('h1', {}, 'Winamax est ouvert'), h('p', {}, moteur.etat.app?.relie ? 'Labo Poker se met en pause pendant que tu joues : leur règlement interdit les solvers. Il reprendra tout seul quand tu auras quitté Winamax, et lira tes nouveaux tournois.' : 'Ton ordinateur signale que Winamax est lancé. Leur règlement interdit les solvers pendant le jeu, y compris sur le téléphone. Labo Poker se rouvre ici dans les dix minutes après la fermeture de Winamax.')] : f(...a);
+  PAGES[k] = async (...a) => moteur.etat.verrou ? [h('h1', {}, 'Partie en cours'), h('p', {}, moteur.etat.app?.relie ? 'Labo Poker se met en pause pendant que tu joues : leur règlement interdit les solvers. Il reprend tout seul quand ton tournoi est fini, ou tout de suite si tu quittes Winamax.' : 'Ton ordinateur signale que tu joues sur Winamax. Leur règlement interdit les solvers pendant le jeu, y compris sur le téléphone. Labo Poker se rouvre ici après la fin de ta partie.')] : f(...a);
 }

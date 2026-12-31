@@ -1,0 +1,196 @@
+//! Résolution postflop à deux joueurs, par-dessus `postflop-solver` (DCFR), avec gains ICM/primes.
+
+use crate::cartes::*;
+use postflop_solver::*;
+use std::time::{Duration, Instant};
+
+/// Unités entières par grosse blinde dans l'arbre postflop.
+pub const UNITE: f64 = 100.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+pub enum Finesse {
+    /// Tapis très profonds : une taille par rue, pas de relance après le flop
+    Eclair,
+    Minimale,
+    Rapide,
+    Normale,
+    Fine,
+}
+
+pub struct Demande<'a> {
+    pub plateau: &'a [Carte],
+    /// Poids par combo (index `card_pair_to_index`), [hors de position, en position]
+    pub ranges: [&'a [f32]; 2],
+    pub pot: i32,
+    pub effectif: i32,
+    pub gains: Option<PayoffTable>,
+    /// Lignes réelles à garantir dans l'arbre (préfixes avec tailles exactes)
+    pub ligne: &'a [Action],
+    pub finesse: Finesse,
+    /// Le joueur hors de position a l'initiative (dernier relanceur)
+    pub agresseur_oop: bool,
+}
+
+pub fn range_combos(classes: &[f32]) -> Vec<f32> {
+    let mut v = vec![0.0; 1326];
+    for (a, b, k) in tous_combos() {
+        // les poids résiduels du solver préflop alourdissent l'arbre sans rien apporter
+        v[index_combo(a, b)] = if classes[k] < 0.02 { 0.0 } else { classes[k] };
+    }
+    v
+}
+
+pub fn index_combo(a: Carte, b: Carte) -> usize {
+    card_pair_to_index(a, b)
+}
+
+fn tailles(d: &Demande) -> [[BetSizeOptions; 2]; 3] {
+    let o = |mises: &str, relances: &str| BetSizeOptions::try_from((mises, relances)).unwrap();
+    let fin = d.finesse >= Finesse::Normale;
+    let depart = d.plateau.len();
+    // Au flop, le joueur hors de position checke à l'agresseur (quasi toujours vrai en théorie) :
+    // on ne lui ouvre une mise que s'il est lui-même l'agresseur, ou s'il a réellement misé.
+    let mini = d.finesse == Finesse::Minimale;
+    let eclair = d.finesse == Finesse::Eclair && depart == 3;
+    let flop_ip = if fin { o("33%, 75%", "60%") } else { o("50%", "60%") };
+    let flop_oop = if d.agresseur_oop { flop_ip.clone() } else { o("", "60%") };
+    let turn = match (depart, fin) {
+        _ if eclair => o("66%", ""),
+        (4, true) => o("33%, 75%, 125%", "60%"),
+        (4, false) => o("50%, 100%", "60%"),
+        _ if mini => o("66%", "a"),
+        _ => o("66%", "60%"),
+    };
+    let river = match (depart, fin) {
+        _ if eclair => o("75%", ""),
+        (5, _) => o("33%, 66%, 100%, a", "60%, a"),
+        (4, _) => o("50%, 100%", "a"),
+        _ => o("66%", "a"),
+    };
+    [[flop_oop, flop_ip], [turn.clone(), turn], [river.clone(), river]]
+}
+
+/// Construit l'arbre, en y insérant la ligne réellement jouée.
+/// Renvoie le jeu et la ligne traduite dans les actions de l'arbre.
+pub fn construit(d: &Demande) -> Result<(PostFlopGame, Vec<Action>), String> {
+    let etat = [BoardState::Flop, BoardState::Turn, BoardState::River][d.plateau.len() - 3];
+    let [flop, turn, river] = tailles(d);
+    let cfg = TreeConfig {
+        initial_state: etat,
+        starting_pot: d.pot,
+        effective_stack: d.effectif,
+        rake_rate: 0.0,
+        rake_cap: 0.0,
+        flop_bet_sizes: flop,
+        turn_bet_sizes: turn,
+        river_bet_sizes: river,
+        turn_donk_sizes: Some(DonkSizeOptions::default()),
+        river_donk_sizes: None,
+        add_allin_threshold: if d.plateau.len() == 3 { 0.8 } else { 1.2 },
+        force_allin_threshold: 0.2,
+        merging_threshold: 0.1,
+    };
+    let mut arbre = ActionTree::new(cfg)?;
+    let traduite = insere_ligne(&mut arbre, d)?;
+    let mut b = [NOT_DEALT; 5];
+    b[..d.plateau.len()].copy_from_slice(d.plateau);
+    let cartes = CardConfig {
+        range: [Range::from_raw_data(d.ranges[0])?, Range::from_raw_data(d.ranges[1])?],
+        flop: [b[0], b[1], b[2]],
+        turn: b[3],
+        river: b[4],
+    };
+    let mut jeu = PostFlopGame::with_config(cartes, arbre)?;
+    if let Some(g) = &d.gains {
+        jeu.set_payoff_table(g.clone());
+    }
+    Ok((jeu, traduite))
+}
+
+fn insere_ligne(arbre: &mut ActionTree, d: &Demande) -> Result<Vec<Action>, String> {
+    let mut faite = vec![];
+    arbre.back_to_root();
+    for &a in d.ligne {
+        if arbre.is_terminal_node() {
+            break;
+        }
+        // Les cartes sont implicites dans l'arbre d'actions
+        if arbre.is_chance_node() {
+            arbre.play(Action::Chance(0))?;
+        }
+        let dispo = arbre.available_actions().to_vec();
+        let montant = |x: &Action| match x {
+            Action::Bet(m) | Action::Raise(m) | Action::AllIn(m) => Some(*m),
+            _ => None,
+        };
+        let choix = match a {
+            Action::Fold | Action::Check | Action::Call => dispo.iter().copied().find(|x| *x == a),
+            _ => {
+                let m = montant(&a).unwrap();
+                let pot = d.pot + arbre.total_bet_amount().iter().sum::<i32>();
+                let proche = dispo
+                    .iter()
+                    .copied()
+                    .filter(|x| montant(x).is_some())
+                    .min_by_key(|x| (montant(x).unwrap() - m).abs());
+                match proche {
+                    // à moins de 6 % du pot près, c'est la même taille
+                    Some(p) if (montant(&p).unwrap() - m).abs() as f64 <= 0.06 * pot as f64 => Some(p),
+                    _ => {
+                        let relance = dispo.contains(&Action::Fold);
+                        let maxi = dispo.iter().filter_map(montant).max().unwrap_or(0);
+                        let nouvelle = if matches!(a, Action::AllIn(_)) {
+                            Action::AllIn(m)
+                        } else if relance {
+                            Action::Raise(m)
+                        } else {
+                            Action::Bet(m)
+                        };
+                        match arbre.add_action(nouvelle) {
+                            Ok(()) => arbre
+                                .available_actions()
+                                .iter()
+                                .copied()
+                                .find(|x| montant(x).is_some_and(|y| (y - m).abs() <= 1 || (m >= maxi && y == m))),
+                            Err(_) => proche,
+                        }
+                    }
+                }
+            }
+        };
+        let Some(c) = choix else { break };
+        arbre.play(c)?;
+        faite.push(c);
+    }
+    arbre.back_to_root();
+    Ok(faite)
+}
+
+/// Résout jusqu'à la précision voulue (part du pot) dans la limite d'itérations, de temps et de mémoire.
+/// Renvoie la précision atteinte en part du pot.
+pub fn resout(jeu: &mut PostFlopGame, cible: f32, max_iter: u32, memoire_max: u64, budget: Duration, stop: &(dyn Fn() -> bool + Sync), prepare: impl FnOnce(&mut PostFlopGame)) -> Result<f32, String> {
+    let (brut, compresse) = jeu.memory_usage();
+    let compression = brut > memoire_max;
+    if compression && compresse > memoire_max {
+        return Err(format!("arbre trop gros ({} Mo)", compresse >> 20));
+    }
+    jeu.allocate_memory(compression);
+    prepare(jeu);
+    let pot = jeu.tree_config().starting_pot as f32;
+    let mut e = f32::INFINITY;
+    let depart = Instant::now();
+    for t in 0..max_iter {
+        if stop() {
+            return Err("interrompu".into());
+        }
+        solve_step(jeu, t);
+        if (t + 1) % 10 == 0 {
+            e = compute_exploitability(jeu) / pot;
+            if e <= cible || depart.elapsed() > budget {
+                break;
+            }
+        }
+    }
+    finalize(jeu);
+    Ok(e)
+}

@@ -1,0 +1,14 @@
+Winamax Poker - Tournament summary : SPACE TEST(548967895)
+Player : Hero
+Buy-In : 18€ + 2€
+Registered players : 1840
+Mode : tt
+Type : knockout
+Speed : semiturbo
+Flight ID : 0
+Levels : Levels : [100-200:25:360:holdem-no-limit,150-300:40:360:holdem-no-limit,250-500:60:360:holdem-no-limit,600-1,25k:150:360:holdem-no-limit]
+Prizepool : 33120€
+Tournament started 2022/05/23 16:00:00 UTC
+You played 1h 32min 10s
+You finished in 212th place
+You won 21.40€ + Bounty 33.75€

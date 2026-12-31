@@ -6,7 +6,7 @@
   const EXEMPLES = ['Je suis au bouton avec as 5 assortis, 25 blindes, le cutoff relance à 2',
     'Grosse blinde, dix neuf de cœur, 30 blindes. Le bouton relance, je paie. Flop roi de cœur 8 de pique 3 de cœur. Je checke, il mise un tiers du pot',
     'Petite blinde, roi valet dépareillé, 12 blindes, tout le monde passe, on est à la bulle'];
-  const q = { texte: '', vue: null, souci: '', attente: '', parle: false, dite: '' };
+  const q = { texte: '', corrige: '', vue: null, souci: '', attente: '', parle: false, dite: '' };
 
   // ---------- services de Claude, s'ils existent ici ----------
   let micro = null, voix = null, claude_ = null, ecoute_ = false, fige = '';
@@ -67,9 +67,9 @@
 
   // ---------- comprendre ----------
   const POS = ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
-  const DEMANDE = `Tu traduis en JSON une situation de poker (tournoi 6-max, no limit) dite à voix haute en français. La reconnaissance vocale a pu abîmer des mots (« ça » pour as, « trois bettes » pour 3-bet, « cut of » pour cutoff).
+  const DEMANDE = `Tu traduis en JSON une situation de poker (tournoi 6-max, no limit) dite à voix haute en français. La dictée du téléphone ne connaît pas le poker : elle a pu remplacer un mot par un autre qui sonne pareil, même au milieu d'une phrase qui semble n'avoir aucun sens. Relis à voix haute et retrouve le terme de poker : « cote of » ou « couteau » = cutoff, « ça roi » = as roi, « tribut » ou « trois bêtes » = 3-bet, « si bête » = c-bet, « aï Jacques » = hijack, « u t j » = UTG, « bébé » = BB, « il colle » = call, « il chaque » = check, « il chauve » = shove, « flotte » = flop, « assis » = as six.
 Réponds seulement avec cet objet :
-{"heros": position de celui qui parle, "cartes": "AhKd" ou sans couleurs "AKs" (assorties) "AKo" "77", "joueurs": nombre à table ou null, "tapis": {position ou "moi" ou "tous": blindes}, "primes": {position: euros}, "plateau": ["Qs","7","2"] (la couleur seulement si elle est dite), "texture": "bicolore"|"monocolore"|"arc-en-ciel"|null, "coups": [{"rue":"preflop"|"flop"|"turn"|"river","qui": position ou "moi" ou "?","coup":"fold"|"check"|"call"|"mise"|"relance"|"tapis","montant": nombre ou null,"unite":"bb"|"pot"|"x"|null}], "moment": "debut"|"milieu"|"bulle"|"places"|"finale"|"jetons"|"", "inscrits": null, "restants": null, "buyin": null}
+{"phrase": la phrase remise en bon français de poker, courte, sans rien ajouter, "heros": position de celui qui parle, "cartes": "AhKd" ou sans couleurs "AKs" (assorties) "AKo" "77", "joueurs": nombre à table ou null, "tapis": {position ou "moi" ou "tous": blindes}, "primes": {position: euros}, "plateau": ["Qs","7","2"] (la couleur seulement si elle est dite), "texture": "bicolore"|"monocolore"|"arc-en-ciel"|null, "coups": [{"rue":"preflop"|"flop"|"turn"|"river","qui": position ou "moi" ou "?","coup":"fold"|"check"|"call"|"mise"|"relance"|"tapis","montant": nombre ou null,"unite":"bb"|"pot"|"x"|null}], "moment": "debut"|"milieu"|"bulle"|"places"|"finale"|"jetons"|"", "inscrits": null, "restants": null, "buyin": null}
 Positions : UTG, HJ, CO, BTN, SB, BB. Couleurs : s pique, h cœur, d carreau, c trèfle. Dix = T. Montants : total de la mise ; « moitié pot » = 0.5 avec unite "pot".
 Les coups sont dans l'ordre et s'arrêtent juste avant la décision demandée. N'invente rien : laisse vide ce qui n'est pas dit.
 Phrase : `;
@@ -93,18 +93,26 @@ Phrase : `;
     const texte = q.texte.trim(), moi = ++tour;
     if (!texte) return void zone?.focus();
     document.activeElement?.blur();
-    Object.assign(q, { vue: null, souci: '', attente: 'Je lis ta situation', dite: '' });
+    Object.assign(q, { vue: null, souci: '', corrige: '', attente: 'Je lis ta situation', dite: '' });
     peint();
     let { q: s, manque, restes, doute } = ecoute(texte);
-    if (doute && claude_) {
+    let lu = texte;
+    if ((doute || restes.length) && claude_) {
       q.attente = 'Phrase peu claire : je demande à Claude de la relire'; peint();
-      try { const o = propre(await claude_.json(DEMANDE + JSON.stringify(texte))); if (o.heros && o.cartes) { s = o; manque = []; restes = []; } } catch (e) { if (e?.code === 'not_granted') claude_ = null; }
+      try {
+        const brut = await claude_.json(DEMANDE + JSON.stringify(texte)), o = propre(brut);
+        if (o.heros && o.cartes) {
+          s = o; manque = []; restes = [];
+          if (typeof brut.phrase === 'string' && brut.phrase.trim()) lu = brut.phrase.trim().slice(0, 600);
+        }
+      } catch (e) { if (e?.code === 'not_granted') claude_ = null; }
       if (moi !== tour) return;
     }
+    q.corrige = lu === texte ? '' : lu;
     if (manque.length) { q.attente = ''; q.souci = `Il me manque ${manque.join(' et ')}. Ajoute-le à ta phrase.`; return peint(); }
     q.attente = 'Calcul'; peint();
     try {
-      await moteur.question(s, texte, (v) => {
+      await moteur.question(s, lu, (v) => {
         if (moi !== tour) return;
         q.vue = { ...v, restes }; q.attente = v.r ? '' : 'Calcul';
         if (v.r && vocal) {
@@ -124,6 +132,7 @@ Phrase : `;
   function compris({ s, restes }) {
     const m = s.main, moi = m.joueurs[m.heros];
     return h('section.compris', {},
+      q.corrige && h('p.petit', {}, `Phrase corrigée : « ${q.corrige} »`),
       h('p', {}, h('b', {}, `${s.positions[m.heros]}, ${fmt(moi.tapis / m.bb)} bb `), cartes(moi.cartes), m.plateau.length > 0 && [' sur ', cartes(m.plateau)]),
       h('div.histo', {}, deroule({ ...m, gestes: m.gestes.slice(0, -1) }, s.positions)),
       s.suppose.length > 0 && h('p.petit.doux', {}, 'Supposé : ' + s.suppose.join(' ')),
@@ -161,7 +170,7 @@ Phrase : `;
     zone = h('textarea', { rows: 3, id: 'phrase', value: q.texte, 'aria-label': 'Ta situation', placeholder: 'Ta position, tes cartes, ton tapis, puis ce qui s’est passé', oninput: () => { q.texte = zone.value; ajuste(); } });
     zone.setAttribute('enterkeyhint', 'send');
     zone.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); cherche(false); } });
-    aide = h('p.petit', { hidden: true }, tactile ? 'Touche le micro du clavier (en bas à droite), parle, puis touche « Voir la solution ».' : 'Dicte avec la touche micro de ton Mac, ou appuie deux fois sur Contrôle si la dictée est activée. Tu peux aussi taper.');
+    aide = h('p.petit', { hidden: true }, tactile ? 'L’app Claude du téléphone ne prête pas son micro à cette page. Dicte avec le micro du clavier : les mots de poker mal écrits sont corrigés ensuite. Pour une dictée plus juste, parle dans une discussion Claude, copie le texte et colle-le ici.' : 'Dicte avec la touche micro de ton Mac, ou appuie deux fois sur Contrôle si la dictée est activée. Tu peux aussi taper.');
     bParle = h('button.parler', { onclick: parler }, 'Parler');
     corps = h('div');
     setTimeout(() => { peint(); ajuste(); });

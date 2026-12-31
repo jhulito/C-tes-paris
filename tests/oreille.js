@@ -32,6 +32,14 @@ const cas = [
   ['bouton AJo, 30bb, folds jusqu\'à moi', 'BTN AJo moi=30 |'],
   ['Je suis en big blind avec un as et un neuf dépareillés, 16 blindes, le bouton fait tapis, lui il a 13 blindes', 'BB A9o moi=16 BTN=13 | BTN tapis'],
   ['BTN vs BB, 30bb, J\'ai TT, je relance 2.1, il call, flop K 7 2 rainbow, il check, je cbet 30%, il check raise à 5 blindes', 'BTN TT tous=30 | moi relance 2.1bb, BB call | K72 arc-en-ciel | flop BB check, flop moi mise 0.3pot, flop BB relance 5bb'],
+  // Mots abîmés par la dictée du téléphone
+  ['Je suis au cote of avec ça roi suitede 25 bébés le bouton tribut à 6 blindes', 'CO AKs moi=25 | moi relance, BTN relance 6bb'],
+  ['Je suis à la big blaine avec valet dis de cœur, 30 blinder, UTJ open à 2, je colle. Flotte as de cœur sept de cœur 2 de pique, je chaque, il si bête un tiers du pot', 'BB JhTh moi=30 | UTG relance 2bb, moi call | Ah7h2s | flop moi check, flop UTG mise 0.33pot'],
+  ['aï Jacques avec pocket 8, 18 blindes, je raise à 2, le mouton chauve 15 blindes', 'HJ 88 moi=18 BTN=15 | moi relance 2bb, BTN tapis'],
+  ['Je suis smol blinde avec as 5 of suite, 12 blindes, tout le monde folle', 'SB A5o moi=12 |'],
+  ['couteau off avec dame valet suited 40 b b, je relance à 2, la grosse blinder col, flop dame 8 3 rainbow, il jacques, je mise la moitié du pot, il check rez à 12 blindes', 'CO QJs moi=40 | moi relance 2bb, BB call | Q83 arc-en-ciel | flop BB check, flop moi mise 0.5pot, flop BB relance 12bb'],
+  ['Je suis au kate off avec assis assorti, 20 blindes, eu té gé fait oh line', 'CO A6s moi=20 | UTG tapis'],
+  ['Under ze gonne avec perd de neuf, 22 blindes, j’open à 2, le cat off quatre bettes à 9', 'UTG 99 moi=22 | moi relance 2bb, CO relance 9bb'],
   ['pardon euh machin truc bidule', ' |', true],
 ];
 const c = (x) => `${x.rue === 'preflop' ? '' : x.rue + ' '}${x.qui} ${x.coup}${x.montant ? ' ' + x.montant + x.unite : ''}`;

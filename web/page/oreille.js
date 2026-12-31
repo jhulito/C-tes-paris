@@ -25,9 +25,57 @@ const ecoute = (() => {
     .replace(/(\d)\s*\/\s*(\d)/g, '$1/$2').replace(/(?<!\d)\/|\/(?!\d)/g, ' ').replace(/-/g, ' ')
     .replace(/\s+/g, ' ') + ' ';
 
+  // Ce que la dictée du téléphone écrit à la place des mots de poker : [mots entendus, mot voulu]
+  const BET = '(?:bets?|bett?ee?s?|bett?ent|bett?er|beth|bed|bec|baites?)', BLIND = '(?:blinde?r?s?|blaind?e?s?|bleinde?s?|blaines?|blende?s?|blin|brand|blank)';
+  const RANGS = '(?:roi|rois|king|dame|reine|queen|valet|jack|dix|neuf|huit|sept|six|cinq|quatre|trois|deux|10|[2-9])', NB = '(\\d+(?:\\.\\d+)?|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingt|trente|quarante|cinquante|soixante|cent)';
+  const ABIME = [
+    ['(?:under|anders?|undeur|onder) (?:the |de |ze |zeu )?(?:gun|gunn|gonne|gone|ganne|gan)|undergun|u ?t ?[gj]|ut[cd]|vtg|(?:hu|eu|u) ?te ?(?:ge|j)|utege|ute ?ge?', 'utg'],
+    ['(?:cut|cutt?e|cute|cote|cotes|coupe|coupes|kate?|cate?|cats|kut|cap|coute|couteau|caught) (?:of|off|offe|hof|hoff|oeufs?|ove)|[ck](?:u|a|o|ou)t{1,2}h?off?e?s?', 'co'],
+    ['(?:hi|high|hai|haie|ai|aie|ail|aille|hey|ey) ?(?:jacks?|jacques|jaques?|jacque|jake|jac)|h j', 'hj'],
+    ['boutt?ons?|moutons?|b t n', 'btn'],
+    [`${NB} (?:bebes?|b b|bibi|bbs?)`, '$1 blindes'],
+    [`(?:big|bigue|bigg|bic|bique|pig|beg) ${BLIND}|bebe|b b`, 'big blind'],
+    [`(?:small|smol|smoll|smal|smalle|mall|smart) ${BLIND}|esbe|es be`, 'small blind'],
+    [`(grosses?|petites?) ${BLIND}`, '$1 blindes'],
+    [`${NB} ${BLIND}`, '$1 blindes'],
+    [`(?:3|trois|tri|trie|tris|tree|try|three|treize) ?${BET}|tribu[ts]*|trebet`, '3bet'],
+    [`(?:4|quatre|four|fort|for) ?${BET}`, '4bet'],
+    [`(?:c est|c|ce|se|si|six|ci|sea|cie|say|continuation) ?${BET}`, 'cbet'],
+    ['(?:all?|ol|hall|hol|oh|o) ?(?:in|ine|inn|line|lin)|on ?line|aul?ine|h?oll?ine?', 'allin'],
+    ['flop+e?s|floppe|flope|flotte?s?|flaupe|flock|clope?', 'flop'],
+    ['teurne?|turne|turns|terne?|tarn|thorne|tune', 'turn'],
+    ['rivers|riveurs?|riveure|ryver|rivere|rivet|reveur|hiver', 'river'],
+    ['tapi|tapie|tapisse|tapies', 'tapis'],
+    ['vallee|valait|vallet|ballet', 'valet'],
+    ['(?:pocket|poquette|pocquet|poket)(?: paires?| pair)?(?: de)?', 'paire de'],
+    ['(?:pere|perd|pair|paires) de(?= (?:as|' + RANGS.slice(3) + ')', 'paire de'],
+    ['assis', 'as six'], ['assette?', 'as sept'],
+    ['(avec|ai|main) (?:ca|sa|asse?|has|hasse|haas|hache|ace)(?= ' + RANGS + ' )', '$1 as'],
+    ['(?:ca|asse|has|hasse|haas|ass)(?= (?:roi|king|dame|reine|queen|valet|jack) )', 'as'],
+    ['(as|roi|dame|valet) dis', '$1 dix'],
+    ['offshoot|offsuite?s?|(?:of|off|offe|hof|oeuf) (?:suite?e?s?|suitede?|suited|soute|sweet|shoot)', 'offsuit'],
+    ['soutides?|soutied|souted|swited|suitede?|suitide|sweetede?|sous titree?s?', 'suited'],
+    ['(?:heads?|hedge?s?|aides?|ed) ?(?:up|zup|zap|hop)', 'heads up'],
+    ['versus|versusse', 'vs'],
+  ].map(([a, b]) => [new RegExp(` (?:${a})(?= )`, 'g'), ' ' + b]);
+  // Verbes abîmés : seulement juste après celui qui agit, ce sont aussi des mots courants
+  const ACTES = [
+    ['call', 'cols?|coles?|colles?|cool|coule|kohl|khol|kol|cales?|calles?|carl|colt|caule'],
+    ['fold', 'fol|folles?|faulde|fould|fault|faute|fonde?|full|faux|forde?|fort|vole?|volde'],
+    ['check', 'chek|checks|chec|tchecs?|tcheck|tchek|chaque|chic|shake|cheik|cheikh|echecs?|tech|teck|chequer?|checker|jacques'],
+    ['raise', 'rez|reze|rese|reise|rases?|rise|raize|race|res'],
+    ['open', 'opene|ope|hopen|opaine|opine|opin|(?:o|au|eau) pen'],
+    ['shove', 'chauves?|chove|shov|chauffes?|show|chaud|choff'],
+    ['limp', 'lymphe|lampe|nymphe|limbe?|lipe'],
+    ['bet', 'betes?|bettes|beth|bed|baite'],
+    ['paie', 'pays|paix|pet|pai|paies|page'],
+    ['mise', 'mize|miz|mises|mise'],
+  ].map(([b, a]) => [new RegExp(` (je|j|il|elle|on|vilain|co|btn|sb|bb|utg|hj|monde|qui) (?:${a})(?= )`, 'g'), ' $1 ' + b]);
+
   function mots(t) {
     let s = nettoie(t);
     const r = (a, b) => { s = s.replace(a, b); };
+    for (const [a, b] of ABIME) r(a, b);
     // la question elle-même
     r(/ (qu est ce que|c est quoi|que|quoi|quelle|quel) (je |il |est |on )*(dois |doit |faut |faudrait |peux |devrais )*(je |faire|fais|jouer|joue|la solution|le mieux|la theorie|le meilleur coup|la meilleure action)( je| faire)*( ici| la| maintenant)? /g, ' , ');
     r(/ (je (fais|dois faire|joue|peux faire)|on fait|dois je faire|fais je|faut faire|je dois) (quoi|comment)( ici| la| maintenant)? /g, ' , ');
@@ -42,6 +90,9 @@ const ecoute = (() => {
     r(/ big (?=(relance|paie|paye|check|mise|call|3|fait|passe|fold))/g, ' bb ');
     r(/(\d)(bb|b) /g, '$1 blindes ');
     r(/ (\d+(?:\.\d+)?) bbs? /g, ' $1 blindes ');
+    for (const [a, b] of ACTES) r(a, b);
+    r(/ (check|checke|cheque) (rez|reze|rese|reise|rases?|rise|raize|race|res) /g, ' check raise ');
+    r(/ check (back|bac|bag|behind) /g, ' check ');
     // actions en plusieurs mots
     r(/ (3|trois|tri|tree|three) ?(bets?|bete|bette|betes|bettes|bettent|betent|better) /g, ' 3bet ');
     r(/ (4|quatre|four) ?(bets?|bete|bette|betes|bettes|bettent) /g, ' 4bet ');
@@ -121,7 +172,7 @@ const ecoute = (() => {
     const v = mots(texte), q = { heros: '', cartes: '', tapis: {}, primes: {}, plateau: [], coups: [], moment: '' };
     const restes = [];
     let rue = 'preflop', sujets = [], vilain = null, doute = false, heros = null, pris = new Set();
-    let precedent = null; // dernier à avoir agi
+    let precedent = null, troisBet = null; // dernier à avoir agi
     const nomme = (p) => { if (p !== 'moi' && p !== '?') vilain = p; };
     const relache = () => { // des positions citées sans action
       for (const s of sujets) if (s.pos && !s.agi && !s.contre) { if (!heros && s.pos !== 'moi') heros = s.pos; else nomme(s.pos); }
@@ -258,6 +309,7 @@ const ecoute = (() => {
           nomme(p);
           if (coup === 'tapis' && m) q.tapis[p] = m.x;
           q.coups.push({ rue, qui: p, coup, ...(m && coup !== 'tapis' ? { montant: m.x, unite: m.u } : {}) });
+          if (/^3bet/.test(x.m)) troisBet = q.coups.at(-1);
           precedent = p;
           s.agi = true;
         }
@@ -274,6 +326,11 @@ const ecoute = (() => {
     q.heros = heros || '';
     // Le héros cité par sa position dans une action est bien le héros
     for (const c of q.coups) if (c.qui === heros) c.qui = 'moi';
+    // « le bouton 3-bet » sans relance avant : c'est le héros qui avait ouvert, s'il parle avant lui
+    if (troisBet && troisBet.qui !== 'moi' && q.coups.filter((c) => c.rue === 'preflop' && ['relance', 'tapis'].includes(c.coup)).length === 1) {
+      const ordre = Object.values(POS).filter((p, i, l) => l.indexOf(p) === i);
+      if (heros && ordre.indexOf(heros) < ordre.indexOf(troisBet.qui)) q.coups.unshift({ rue: 'preflop', qui: 'moi', coup: 'relance' }); else doute = true;
+    }
     for (const m of ['tapis', 'primes']) if (heros && q[m][heros] != null) { q[m].moi = q[m][heros]; delete q[m][heros]; }
     if (vilain && q.tapis['?'] != null) { q.tapis[vilain] = q.tapis['?']; delete q.tapis['?']; }
     const manque = [];

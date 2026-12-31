@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// À augmenter quand le moteur change : les anciennes analyses sont alors refaites.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -737,28 +737,37 @@ fn rue_a_deux(
                 continue; // même arbre qu'avant le verrou
             }
             let gardees = echant.clone();
-            let mut d = Demande {
-                plateau,
-                ranges: match &gardees {
-                    Some(r) => [&r[0], &r[1]],
-                    None => [&e.ranges[j[0]], &e.ranges[j[1]]],
-                },
-                pot: (e.pot * UNITE).round() as i32,
-                effectif,
-                gains: gains.clone(),
-                ligne: &ligne,
-                finesse,
-                agresseur_oop: agresseur == Some(j[0]) || agresseur.is_none(),
+            let monte = |r: [&Vec<f32>; 2]| {
+                construit(&Demande {
+                    plateau,
+                    ranges: [r[0], r[1]],
+                    pot: (e.pot * UNITE).round() as i32,
+                    effectif,
+                    gains: gains.clone(),
+                    ligne: &ligne,
+                    finesse,
+                    agresseur_oop: agresseur == Some(j[0]) || agresseur.is_none(),
+                })
             };
-            let (mut jeu, mut traduite) = construit(&d)?;
-            let nouvelles;
+            let (mut jeu, mut traduite) = match &gardees {
+                Some(r) => monte([&r[0], &r[1]])?,
+                None => monte([&e.ranges[j[0]], &e.ranges[j[1]]])?,
+            };
             if let (Some(x), true, None, true) = (o.economie, rue == Rue::Flop, &echant, n_etape + 1 == etapes.len()) {
-                let part = (x << 20) as f64 / jeu.memory_usage().0 as f64;
+                let mut part = (x << 20) as f64 / jeu.memory_usage().0 as f64;
                 if part < 1.0 {
-                    nouvelles = [0, 1].map(|q| echantillon(&e.ranges[j[q]], plateau, part.max(0.12), (j[q] == h).then_some(moi)));
-                    d.ranges = [&nouvelles[0], &nouvelles[1]];
-                    (jeu, traduite) = construit(&d)?;
-                    echant = Some(nouvelles.clone());
+                    part = part.max(0.12);
+                    loop {
+                        let r = [0, 1].map(|q| echantillon(&e.ranges[j[q]], plateau, part, (j[q] == h).then_some(moi)));
+                        (jeu, traduite) = monte([&r[0], &r[1]])?;
+                        echant = Some(r);
+                        // Un échantillon casse les symétries de couleur : l'arbre rétrécit moins que prévu
+                        let trop = jeu.memory_usage().1 as f64 / o.memoire_max as f64;
+                        if trop <= 0.95 || part < 0.03 {
+                            break;
+                        }
+                        part *= (0.85 / trop).min(0.8);
+                    }
                 }
             }
             let (brut, compresse) = jeu.memory_usage();

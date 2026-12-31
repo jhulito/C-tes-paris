@@ -66,10 +66,12 @@ function bandeau(discret) {
     e.dataset.vu = '1';
     const s = moteur.etat, n = s.actives.size;
     e.hidden = !!discret && !s.avance;
+    const [tout, auto] = s.reste || [0, 0], reste = tout && !auto && !n && !s.pause && !s.exemple;
     e.replaceChildren(
-      h('span', {}, s.exemple ? 'Tournoi d’exemple, joueurs fictifs.' : s.avance ? `${s.avance.quoi} : ${fmt(s.avance.fait, 0)} sur ${fmt(s.avance.total, 0)}.` : s.pause ? 'Calculs en pause.' : n ? `Calcul de ${n} main${n > 1 ? 's' : ''}. Garde la page ouverte.` : 'Rien à calculer pour l’instant.',
+      h('span', {}, s.exemple ? 'Tournoi d’exemple, joueurs fictifs.' : s.avance ? `${s.avance.quoi} : ${fmt(s.avance.fait, 0)} sur ${fmt(s.avance.total, 0)}.` : s.pause ? 'Calculs en pause.' : n ? `Calcul en cours${auto ? ` : encore ${fmt(auto, 0)} main${auto > 1 ? 's' : ''} sur ${fmt(s.mains, 0)}` : ''}. Garde la page ouverte.`
+        : reste ? `Tes tournois récents sont faits. ${fmt(tout, 0)} main${tout > 1 ? 's' : ''} plus ancienne${tout > 1 ? 's' : ''} pas encore analysée${tout > 1 ? 's' : ''}.` : 'Tout est analysé.',
         { pleine: ' Espace en ligne plein : tes données restent sur cet appareil.', erreur: ' Synchro interrompue : tes données restent sur cet appareil.', absente: ' Pas de synchro ici : tes données restent sur cet appareil.' }[s.synchro] || ''),
-      ...(s.exemple ? [] : [h('button', { onclick: () => moteur.pause(!s.pause) }, s.pause ? 'Reprendre' : 'Pause')]));
+      ...(s.exemple ? [] : reste ? [h('button', { onclick: () => moteur.toutAnalyser() }, 'Tout analyser')] : [h('button', { onclick: () => moteur.pause(!s.pause) }, s.pause ? 'Reprendre' : 'Pause')]));
   };
   document.addEventListener('etat', peint);
   peint();
@@ -89,11 +91,11 @@ PAGES.tournois = async (a, moi) => {
 };
 PAGES.reglages = async () => {
   const r = await api('reglages');
-  const jours = h('input', { id: 'jours', type: 'number', min: 0, value: r.jours_auto }), part = h('input', { id: 'part', type: 'number', step: 'any', value: Math.round(r.structure.part_payee * 1000) / 10 }), mini = h('input', { id: 'mini', type: 'number', step: 'any', value: r.structure.min_cash });
-  const envoi = async () => { try { await api('reglages', { jours_auto: +jours.value || 0, structure: { part_payee: +part.value / 100, min_cash: +mini.value } }); dire('Réglages enregistrés'); } catch (e) { dire(e.message); } };
+  const jours = h('select', { id: 'jours' }, [[0, 'Aucun'], [30, 'Les 30 derniers jours'], [90, 'Les 3 derniers mois'], [365, 'La dernière année'], [36500, 'Tous']].map(([v, t]) => h('option', { value: v, selected: v === r.jours_auto }, t))), part = h('input', { id: 'part', type: 'number', step: 'any', value: Math.round(r.structure.part_payee * 1000) / 10 }), mini = h('input', { id: 'mini', type: 'number', step: 'any', value: r.structure.min_cash });
+  const envoi = async () => { try { await api('reglages', { jours_auto: +jours.value, structure: { part_payee: +part.value / 100, min_cash: +mini.value } }); dire('Réglages enregistrés'); } catch (e) { dire(e.message); } };
   const sur = h('button', { hidden: true, onclick: () => moteur.efface() }, 'Oui, tout effacer');
   return [h('h1', {}, 'Réglages'),
-    h('div.champs', {}, h('label', {}, 'Analyser d’office les tournois des derniers (jours)', jours), h('label', {}, 'Joueurs payés par défaut (%)', part), h('label', {}, 'Gain minimal (× part prix du buy-in)', mini)),
+    h('div.champs', {}, h('label', {}, 'Tournois à analyser d’office sur cet appareil', jours), h('label', {}, 'Joueurs payés par défaut (%)', part), h('label', {}, 'Gain minimal (× part prix du buy-in)', mini)),
     h('p', {}, h('button.fort', { onclick: envoi }, 'Enregistrer')),
     h('h2', {}, 'Tes données'), h('p', {}, 'Tes historiques et tes analyses sont gardés sur cet appareil et dans l’espace privé de cette page, lié à ton compte Claude. C’est ce qui relie ton Mac et ton téléphone.'),
     h('div.actions', {}, h('button', { onclick: () => { sur.hidden = false; } }, 'Effacer mes données'), sur),

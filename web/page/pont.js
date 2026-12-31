@@ -68,22 +68,28 @@
   try { etat.pause = localStorage.getItem('pause') === '1'; } catch { /* sans mémoire locale */ }
   const textes = new Map(); // nom -> { v: empreinte, l: longueur, t: contenu si l'appareil ne sait pas le garder }
   const analyses = new Map(); // main -> { c, p: passe, t: tournoi, a: contenu si l'appareil ne sait pas le garder }
-  let reglages = { corrections: {}, structure: null, jours_auto: 30 };
+  let reglages = { corrections: {}, structure: null };
+  // Propre à chaque appareil : tout l'historique sur ordinateur, les tournois récents sur téléphone
+  let jours = mobile ? 30 : 36500;
   /** Les analyses dépendent des corrections saisies : elles portent leur marque. */
   const marque = (tid) => JSON.stringify(reglages.corrections[tid] || null);
+  /** Une analyse refaite avec un moteur plus récent passe devant l'ancienne. */
+  const rang = (a) => a.passe + 10 * ((a.version || 1) - 1);
   const dors = (ms) => new Promise((r) => setTimeout(r, ms));
   const tranches = (l, n) => Array.from({ length: Math.ceil(l.length / n) }, (_, i) => l.slice(i * n, (i + 1) * n));
   const avance = (quoi, fait, total) => { etat.avance = fait < total ? { quoi, fait, total } : null; peint(); };
   const surListe = () => /^(tournois)?$/.test(lieu()) && !document.activeElement?.matches('input, textarea');
 
+  const orphelines = new Map(); // analyses reçues avant le tournoi dont elles parlent
   async function recoitAnalyses(liste, garde) { // [{ c, a }]
     if (!liste.length) return;
     const t = await dem('index', liste.map((x) => x.a.main));
     const b = garde && await base, v = [];
     liste.forEach((x, i) => {
       const m = x.a.main, k = analyses.get(m);
-      if (garde && !(k && k.c === x.c && k.p >= x.a.passe)) range('analyses', m, x);
-      if (t[i] && x.c === marque(t[i])) { v.push(x.a); analyses.set(m, { c: x.c, p: x.a.passe, t: t[i], a: garde && !b ? x.a : null }); }
+      if (garde && !(k && k.c === x.c && k.p >= rang(x.a))) range('analyses', m, x);
+      if (!t[i]) orphelines.set(m, x);
+      if (t[i] && x.c === marque(t[i])) { v.push(x.a); analyses.set(m, { c: x.c, p: rang(x.a), t: t[i], a: garde && !b ? x.a : null }); }
     });
     if (v.length) await dem('restaure', v);
   }
@@ -158,7 +164,7 @@
       for (const [t, l] of par) for (const ids of tranches(l, 60)) {
         const v = [];
         for (const id of ids) { const a = analyses.get(id)?.a || (await local('analyses', 'readonly', (s) => s.get(id)))?.a; if (a) v.push(a); }
-        if (v.length) await envoiePaquet({ genre: 'a', t, c: marque(t), mains: v.map((a) => [a.main, a.passe]) }, v);
+        if (v.length) await envoiePaquet({ genre: 'a', t, c: marque(t), mains: v.map((a) => [a.main, rang(a)]) }, v);
       }
       if (etat.synchro !== 'ok') { etat.synchro = 'ok'; peint(); }
     });
@@ -177,7 +183,6 @@
       avance('Réception de tes tournois', ++fait, T.length);
       if (surListe() && fait === 1) route();
     }
-    if (T.length) await relitAnalyses();
     fait = 0;
     for (const { id, m } of A) {
       const v = await ouvrePaquet(id, m.nb);
@@ -189,11 +194,11 @@
 
   async function appliqueReglages(r) {
     const avant = reglages;
-    reglages = { corrections: r.corrections || {}, structure: r.structure || null, jours_auto: r.jours_auto ?? 30 };
+    reglages = { corrections: r.corrections || {}, structure: r.structure || null };
     for (const [tournoi, c] of Object.entries(reglages.corrections)) {
       if (JSON.stringify(c) !== JSON.stringify(avant.corrections[tournoi] || null)) await dem('corrections', { tournoi, corrections: c });
     }
-    if (reglages.structure) await dem('reglages', { structure: reglages.structure, jours_auto: reglages.jours_auto });
+    if (reglages.structure) await dem('reglages', { structure: reglages.structure, jours_auto: jours });
   }
 
   /** Oublie tout sur cet appareil. */
@@ -204,7 +209,7 @@
     delie();
     for (const t of ['textes', 'analyses', 'divers']) await local(t, 'readwrite', (s) => s.clear());
     await range('divers', 'efface', quand);
-    textes.clear(); analyses.clear(); textesEnLigne.clear(); analysesEnLigne.clear(); etat.exemple = false;
+    textes.clear(); analyses.clear(); orphelines.clear(); textesEnLigne.clear(); analysesEnLigne.clear(); etat.exemple = false;
     await dem('retire', '');
     for (const tournoi of Object.keys(reglages.corrections)) await dem('corrections', { tournoi, corrections: {} });
     reglages = { ...reglages, corrections: {} };
@@ -259,6 +264,7 @@
         if (!nom.startsWith(EXEMPLE)) range('textes', nom, t);
       }
     }
+    if (orphelines.size) { const o = [...orphelines.values()]; orphelines.clear(); await recoitAnalyses(o); }
     if (envoyer) pousseBientot(4000);
     return n;
   }
@@ -423,23 +429,35 @@
       if (!v && veille) { await veille.release(); veille = null; }
     } catch { veille = null; }
   }
+  let encore = false;
   async function planifie() {
-    if (enCours || etat.pause || etat.verrou || !donnees) return;
+    if (enCours) { encore = true; return; }
+    if (etat.pause || etat.verrou || !donnees) return;
     enCours = true;
     try {
       const sauf = [...etat.actives.keys()];
       while (etat.actives.size < FILS) {
-        const t = await dem('prochaine', sauf);
-        if (!t) break;
+        const legere = [...etat.actives.values()].filter((x) => x.lourde).length >= LOURDES;
+        const t = await dem('prochaine', [sauf, legere]);
+        if (!t || etat.pause || etat.verrou) break;
         sauf.push(t.id);
-        if (t.lourde && [...etat.actives.values()].filter((x) => x.lourde).length >= LOURDES) { if (sauf.length > 60) break; continue; }
         const demandee = { lourde: t.lourde, t };
         etat.actives.set(t.id, demandee);
         calcule(t, demandee);
       }
       await dem('en_cours', [...etat.actives.keys()][0] || null);
+      await compte();
     } finally { enCours = false; }
     eveil(); peint();
+    if (encore) { encore = false; planifie(); }
+  }
+  async function compte() { const e = await dem('etat'); Object.assign(etat, { mains: e.mains, analysees: e.analysees, reste: e.reste }); }
+  async function changeJours(n) {
+    jours = n;
+    range('divers', 'jours', n);
+    await dem('reglages', { structure: (await dem('reglages')).structure, jours_auto: n });
+    await compte();
+    planifie();
   }
   async function calcule(t, moi) {
     let f = null;
@@ -453,7 +471,7 @@
         if (!etat.exemple) {
           const c = marque(t.tournoi.id);
           range('analyses', a.main, { c, a });
-          analyses.set(a.main, { c, p: a.passe, t: t.tournoi.id, a: await base ? null : a });
+          analyses.set(a.main, { c, p: rang(a), t: t.tournoi.id, a: await base ? null : a });
           pousseBientot(20000);
         }
       }
@@ -488,10 +506,10 @@
         range('divers', 'reglages', reglages); envoieReglages(); planifie();
       }
       if (chemin === 'analyser') planifie();
-      if (chemin === 'reglages' && corps) { Object.assign(reglages, corps); range('divers', 'reglages', reglages); envoieReglages(); planifie(); }
+      if (chemin === 'reglages' && corps) { jours = corps.jours_auto; range('divers', 'jours', jours); reglages.structure = corps.structure; range('divers', 'reglages', reglages); envoieReglages(); planifie(); }
       return r;
     },
-    importe, colle, pause, etat, relieWinamax,
+    importe, colle, pause, etat, relieWinamax, toutAnalyser: () => changeJours(36500),
     ouvreDossier: () => bureau?.shell.showItemInFolder(etat.app.chemin || RACINES[plateforme][0]).catch(() => {}),
     async exemple() {
       const e = await (await fetch('exemple.json')).json();
@@ -522,6 +540,8 @@
     try {
       octets = await (await fetch('moteur.wasm')).arrayBuffer();
       donnees = await fil();
+      jours = await local('divers', 'readonly', (s) => s.get('jours')) ?? jours;
+      await dem('reglages', { structure: (await dem('reglages')).structure, jours_auto: jours });
       const r = await local('divers', 'readonly', (s) => s.get('reglages'));
       if (r) await appliqueReglages(r);
       const total = (await local('textes', 'readonly', (t) => t.count())) || 0;

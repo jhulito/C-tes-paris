@@ -70,11 +70,28 @@ fn nom_sur(id: &str) -> String {
     id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect()
 }
 
-/// Un même fichier peut réunir plusieurs résumés (historiques collés bout à bout).
+/// Un même fichier réunit plusieurs résumés quand on s'est réinscrit : le dernier fait foi, les gains
+/// s'additionnent. (Ou quand des historiques de tournois différents sont collés bout à bout.)
 fn resumes(texte: &str) -> Vec<Resume> {
     let mut debuts: Vec<usize> = texte.match_indices("Winamax Poker - Tournament summary").map(|x| x.0).collect();
     debuts.push(texte.len());
-    debuts.windows(2).filter_map(|d| lire_resume(&texte[d[0]..d[1]])).collect()
+    let mut v: Vec<Resume> = vec![];
+    for mut r in debuts.windows(2).filter_map(|d| lire_resume(&texte[d[0]..d[1]])) {
+        r.entrees = 1;
+        if let Some(k) = v.iter().position(|x| x.tournoi == r.tournoi) {
+            let x = v.remove(k);
+            r.gain += x.gain;
+            r.primes += x.primes;
+            r.entrees += x.entrees;
+        }
+        v.push(r);
+    }
+    v
+}
+
+/// La version 2 ne change que les satellites et les arbres trop gros : le reste de la 1 est bon.
+fn valable(a: &Analyse, t: &Tournoi) -> bool {
+    a.version == VERSION || a.version == 1 && !t.satellite() && !a.alertes.iter().any(|x| x.contains("arbre trop gros"))
 }
 
 impl Magasin {
@@ -118,7 +135,7 @@ impl Magasin {
     }
 
     pub fn accepte(&self, a: &Analyse) -> bool {
-        a.version == VERSION && self.index.contains_key(&a.main) && self.analyses.get(&a.main).is_none_or(|b| b.passe < a.passe)
+        self.tournoi_de(&a.main).is_some_and(|t| valable(a, &t)) && self.analyses.get(&a.main).is_none_or(|b| b.passe < a.passe)
     }
 
     pub fn ouvre(racine: PathBuf) -> std::io::Result<Self> {
@@ -158,7 +175,7 @@ impl Magasin {
             for l in t.lines() {
                 // une ligne tronquée (arrêt brutal) est simplement ignorée ; la dernière version gagne
                 if let Ok(a) = serde_json::from_str::<Analyse>(l) {
-                    if a.version == VERSION {
+                    if (1..=VERSION).contains(&a.version) {
                         s.analyses.insert(a.main.clone(), Arc::new(a));
                     }
                 }
@@ -229,6 +246,8 @@ impl Magasin {
             }
         }
         self.tournois = t.into_iter().map(|(k, v)| (k, Arc::new(v))).collect();
+        let (index, tournois) = (&self.index, &self.tournois);
+        self.analyses.retain(|id, a| index.get(id).is_none_or(|t| valable(a, &tournois[t])));
     }
 
     pub fn corrections(&self, tournoi: &str) -> Corrections {
@@ -250,13 +269,22 @@ impl Magasin {
     /// Prochaine main à traiter : demandes de l'utilisateur, puis tournois récents, puis
     /// approfondissement des mains douteuses.
     pub fn prochaine(&mut self) -> Option<(String, u8)> {
-        self.prochaine_sauf(&[])
+        self.prochaine_sauf(&[], false)
     }
 
     /// `sauf` : mains déjà en cours de calcul ailleurs.
-    pub fn prochaine_sauf(&mut self, sauf: &[String]) -> Option<(String, u8)> {
-        while let Some((id, p)) = self.demandes.pop_front() {
-            if !sauf.contains(&id) && !self.faite(&id, p) && self.tournoi_de(&id).is_some_and(|t| Self::analysable(&t)) {
+    /// `legere` : aucune main avec du postflop à résoudre, trop gourmand s'il y en a déjà une.
+    pub fn prochaine_sauf(&mut self, sauf: &[String], legere: bool) -> Option<(String, u8)> {
+        let mut k = 0;
+        while let Some((id, p)) = self.demandes.get(k).cloned() {
+            let t = self.tournoi_de(&id);
+            let lourde = t.as_ref().is_some_and(|t| t.mains.iter().any(|m| m.id == id && m.lourde()));
+            if sauf.contains(&id) || legere && lourde {
+                k += 1; // pas maintenant, mais la demande reste
+                continue;
+            }
+            self.demandes.remove(k);
+            if !self.faite(&id, p) && t.is_some_and(|t| Self::analysable(&t)) {
                 return Some((id, p));
             }
         }
@@ -265,20 +293,32 @@ impl Magasin {
             self.tournois.values().filter(|t| Self::analysable(t) && t.mains[0].date >= seuil).collect();
         v.sort_by_key(|t| -t.mains[0].date);
         for t in &v {
-            if let Some(m) = t.mains.iter().find(|m| !self.faite(&m.id, 1) && !sauf.contains(&m.id)) {
+            if let Some(m) = t.mains.iter().find(|m| !self.faite(&m.id, 1) && !sauf.contains(&m.id) && !(legere && m.lourde())) {
                 return Some((m.id.clone(), 1));
             }
         }
         if self.reglages.approfondir {
             for t in &v {
                 for m in &t.mains {
-                    if self.analyses.get(&m.id).is_some_and(|a| a.passe < 2 && merite_mieux(a)) && !self.faite(&m.id, 2) && !sauf.contains(&m.id) {
+                    if self.analyses.get(&m.id).is_some_and(|a| a.passe < 2 && merite_mieux(a)) && !legere && !self.faite(&m.id, 2) && !sauf.contains(&m.id) {
                         return Some((m.id.clone(), 2));
                     }
                 }
             }
         }
         None
+    }
+
+    /// Mains qu'on pourrait encore analyser : (toutes, dont celles des tournois récents).
+    pub fn reste(&self) -> (usize, usize) {
+        let seuil = maintenant() - self.reglages.jours_auto * 86400;
+        let mut r = (0, 0);
+        for t in self.tournois.values().filter(|t| Self::analysable(t)) {
+            let n = t.mains.iter().filter(|m| !self.faite(&m.id, 1)).count();
+            r.0 += n;
+            r.1 += if t.mains[0].date >= seuil { n } else { 0 };
+        }
+        r
     }
 
     pub fn ajoute(&mut self, a: Analyse) {
@@ -325,7 +365,7 @@ impl Magasin {
                     "id": t.id, "nom": t.nom, "date": t.mains[0].date,
                     "buyin": r.map(|r| r.buyin.iter().sum::<f64>()).unwrap_or_else(|| montants(&t.mains[0].buyin).iter().sum()),
                     "inscrits": r.map(|r| r.inscrits), "place": r.map(|r| r.place),
-                    "gain": r.map(|r| r.gain), "primes": r.map(|r| r.primes),
+                    "gain": r.map(|r| r.gain), "primes": r.map(|r| r.primes), "entrees": r.map(|r| r.entrees),
                     "mains": t.mains.len(), "analysees": a.len(),
                     "echecs": t.mains.iter().filter(|m| self.echecs.contains_key(&m.id)).count(),
                     "perte": a.iter().map(|a| a.perte).sum::<f32>(),
@@ -526,4 +566,28 @@ fn tendance(d: &DecisionVue) -> &'static str {
 
 pub fn existe(p: &Path) -> bool {
     p.is_dir()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Une demande de l'utilisateur attend son tour au lieu d'être perdue.
+    #[test]
+    fn demande_reportee_et_reinscriptions() {
+        let mut m = Magasin::memoire();
+        let r = include_str!("../tests/donnees/resume_ko.txt");
+        m.ajoute_textes(vec![("a.txt".into(), include_str!("../tests/donnees/main_ko.txt").into()), ("r.txt".into(), format!("{r}\n{r}"))], false);
+        let t = m.tournois.values().next().unwrap().clone();
+        let x = t.resume.as_ref().unwrap();
+        assert_eq!((x.entrees, x.primes), (2, 67.5));
+        m.reglages.jours_auto = 0;
+        let lourde = t.mains.iter().find(|x| x.lourde()).expect("main avec flop").id.clone();
+        m.demandes.push_back((lourde.clone(), 1));
+        assert_eq!(m.prochaine_sauf(&[], true), None);
+        assert_eq!(m.prochaine_sauf(&[lourde.clone()], false), None);
+        assert_eq!(m.prochaine_sauf(&[], false), Some((lourde, 1)));
+        assert_eq!(m.reste().1, 0);
+        assert!(m.reste().0 > 0);
+    }
 }

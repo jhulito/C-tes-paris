@@ -36,6 +36,8 @@ pub struct Cadre {
     pub part_cash: f64,
     pub gains: Vec<f64>,
     pub gains_estimes: bool,
+    /// Tous les gagnants reçoivent le même lot (tickets)
+    pub satellite: bool,
     pub space: bool,
     pub ko: bool,
     /// Les primes sont lues dans les fichiers (sinon supposées égales à celle de départ)
@@ -52,6 +54,16 @@ pub struct Chrono {
 }
 
 impl Tournoi {
+    pub fn satellite(&self) -> bool {
+        self.resume.as_ref().is_some_and(|r| r.genre == "qualifier") || self.tickets_annonces().is_some()
+    }
+
+    /// « … - 16 TICKETS GARANTIS »
+    fn tickets_annonces(&self) -> Option<usize> {
+        let nom = self.nom.to_lowercase();
+        nom[..nom.find(" ticket")?].rsplit(' ').next()?.parse().ok().filter(|&n| n > 0)
+    }
+
     pub fn cadre(&self, c: &Corrections, s: StructureGains) -> Cadre {
         let premiere = self.mains.first();
         let tapis_depart = premiere.map_or(0.0, |m| m.joueurs[m.heros].tapis);
@@ -83,11 +95,17 @@ impl Tournoi {
         };
         let part_prix = (net - prime_depart).max(0.0);
         let inscrits = c.inscrits.or(self.resume.as_ref().map(|r| r.inscrits)).unwrap_or(0);
+        let satellite = self.satellite();
         let (gains, gains_estimes) = match &c.gains {
             Some(g) if !g.is_empty() => (g.clone(), false),
+            _ if satellite && inscrits > 0 && part_prix > 0.0 => {
+                let dotation = inscrits as f64 * part_prix;
+                let n = self.tickets_annonces().unwrap_or((dotation / (10.0 * total)).round() as usize).clamp(1, inscrits);
+                (vec![dotation / n as f64; n], true)
+            }
             _ => (echelle_gains(inscrits, inscrits as f64 * part_prix, s), true),
         };
-        Cadre { inscrits, tapis_depart, part_prix, prime_depart, part_cash: 0.5, gains, gains_estimes, space, ko, primes_lues }
+        Cadre { inscrits, tapis_depart, part_prix, prime_depart, part_cash: 0.5, gains, gains_estimes, satellite, space, ko, primes_lues }
     }
 
     /// Joueurs encore en course à une main donnée. Les fichiers ne le disent pas : on interpole
@@ -208,6 +226,19 @@ mod tests {
             })
             .collect();
         Tournoi { id: base.tournoi.clone(), nom: "SPACE TEST".into(), mains, resume: Some(r) }
+    }
+
+    #[test]
+    fn satellite_a_lots_egaux() {
+        let mut t = tournoi();
+        t.nom = "MEGA SAT - 16 TICKETS GARANTIS".into();
+        let k = t.cadre(&Default::default(), Default::default());
+        assert!(k.satellite && k.gains.len() == 16 && k.gains[0] == k.gains[15]);
+        t.nom = "Deep Sat".into();
+        assert!(!t.satellite());
+        t.resume.as_mut().unwrap().genre = "qualifier".into();
+        let g = t.cadre(&Default::default(), Default::default()).gains;
+        assert!((g.iter().sum::<f64>() - 1840.0 * 9.0).abs() < 1e-6 && g[0] == *g.last().unwrap());
     }
 
     #[test]

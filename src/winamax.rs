@@ -90,6 +90,16 @@ pub struct Resume {
     pub place: usize,
     pub gain: f64,
     pub primes: f64,
+    /// Nombre d'inscriptions (re-entries comprises)
+    #[serde(default)]
+    pub entrees: usize,
+}
+
+impl Main {
+    /// Le héros a joué après le flop : il y a un arbre à résoudre.
+    pub fn lourde(&self) -> bool {
+        self.gestes.iter().any(|g| g.rue > Rue::Preflop && g.joueur == self.heros)
+    }
 }
 
 pub fn nombre(s: &str) -> Option<f64> {

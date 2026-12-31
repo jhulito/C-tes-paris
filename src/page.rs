@@ -102,13 +102,12 @@ fn traite(chemin: &str, corps: Value) -> Result<Value, String> {
                 Ok(json!(n))
             }
             "prochaine" => {
-                let sauf: Vec<String> = lit(corps)?;
-                Ok(m.prochaine_sauf(&sauf).map_or(Value::Null, |(id, passe)| {
+                let (sauf, legere): (Vec<String>, bool) = lit(corps)?;
+                Ok(m.prochaine_sauf(&sauf, legere).map_or(Value::Null, |(id, passe)| {
                     let t = m.tournoi_de(&id).unwrap();
                     let x = t.mains.iter().find(|x| x.id == id).unwrap();
-                    let lourde = x.gestes.iter().any(|g| g.rue > crate::winamax::Rue::Preflop && g.joueur == x.heros);
                     json!({"id": id, "passe": passe, "tournoi": *t, "corrections": m.corrections(&t.id), "structure": m.reglages.structure,
-                           "generation": m.generation, "lourde": lourde})
+                           "generation": m.generation, "lourde": x.lourde()})
                 }))
             }
             "echec" => {
@@ -178,7 +177,7 @@ fn traite(chemin: &str, corps: Value) -> Result<Value, String> {
             // ---- vues
             "etat" => Ok(json!({
                 "en_cours": m.en_cours, "tournois": m.tournois.len(),
-                "mains": m.tournois.values().map(|t| t.mains.len()).sum::<usize>(), "analysees": m.analyses.len(),
+                "mains": m.tournois.values().map(|t| t.mains.len()).sum::<usize>(), "analysees": m.analyses.len(), "reste": m.reste(),
             })),
             "tournois" => Ok(m.vue_tournois()),
             "tournoi" => m.vue_tournoi(id).ok_or_else(absent),

@@ -109,7 +109,7 @@ PAGES.tournois = async (_, moi) => {
     h('div.liste', {}, t.slice(0, tournoisVus).map((x) => h('a.ligne', { href: '#/tournoi/' + encodeURIComponent(x.id) },
       h('h3', {}, x.nom),
       h('div.droite.num', {}, x.analysees ? [h('b', {}, fmt(x.perte)), ' bb perdues'] : h('span.doux', {}, !x.sixmax ? 'pas en 6-max' : x.termine ? 'à analyser' : 'pas terminé')),
-      h('div.doux.petit', {}, jour(x.date), x.buyin ? ` · ${fmt(x.buyin, 2)} €` : '', x.place ? ` · ${x.place}e sur ${fmt(x.inscrits, 0)}` : '', (x.gain || x.primes) ? ` · ${fmt(x.gain + x.primes, 2)} € gagnés` : ''),
+      h('div.doux.petit', {}, jour(x.date), x.buyin ? ` · ${fmt(x.buyin, 2)} €` : '', x.entrees > 1 ? ` · ${x.entrees} entrées` : '', x.place ? ` · ${x.place}e sur ${fmt(x.inscrits, 0)}` : '', (x.gain || x.primes) ? ` · ${fmt(x.gain + x.primes, 2)} € gagnés` : ''),
       h('div.droite.doux.petit.num', {}, x.analysees + x.echecs < x.mains ? `${x.analysees}/${x.mains} mains` : `${x.mains} mains, ${x.erreurs} erreur${x.erreurs > 1 ? 's' : ''}`)))),
     t.length > tournoisVus && h('p', {}, h('button', { onclick: () => { tournoisVus += 200; route(); } }, `Voir les ${fmt(t.length - tournoisVus, 0)} tournois plus anciens`))];
 };
@@ -150,7 +150,7 @@ function corrections(t) {
   };
   return h('div', {},
     h('p', {}, k.ko ? `Prime de départ : ${fmt(k.prime_depart, 2)} €${k.primes_lues ? ' (lue dans les fichiers)' : ' (supposée)'}. Moitié encaissée, moitié ajoutée à ta propre prime. ` : '', `Part du buy-in pour les places payées : ${fmt(k.part_prix, 2)} €.`),
-    h('p', {}, k.gains_estimes ? `Winamax n’écrit pas la grille des gains dans ses fichiers. Elle est estimée : ${k.gains.length} places payées, ${fmt(k.gains[0], 0)} € au vainqueur. Recopie la vraie pour un ICM plus juste.` : `Grille saisie par toi : ${k.gains.length} places payées.`),
+    h('p', {}, k.gains_estimes ? k.satellite ? `Satellite : tous les gagnants reçoivent le même lot. Nombre estimé : ${k.gains.length} lot${k.gains.length > 1 ? 's' : ''} de ${fmt(k.gains[0], 0)} €. Recopie les vrais si tu les connais.` : `Winamax n’écrit pas la grille des gains dans ses fichiers. Elle est estimée : ${k.gains.length} places payées, ${fmt(k.gains[0], 0)} € au vainqueur. Recopie la vraie pour un ICM plus juste.` : `Grille saisie par toi : ${k.gains.length} places payées.`),
     h('div.champs', {}, h('label', {}, 'Inscrits', ins)), h('label', {}, 'Gains par place (hors primes)', gains), h('p', {}, h('button', { onclick: envoi }, 'Enregistrer et recalculer')));
 }
 function lireGains(t) {

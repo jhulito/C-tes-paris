@@ -407,6 +407,16 @@ fn main() {
                 }
             }
         }
+        // demande <question en JSON> [passe] : ce que répondrait l'application
+        Some("demande") => {
+            use labo_poker::analyse::*;
+            let q: labo_poker::question::Question = serde_json::from_str(&a[2]).unwrap();
+            let s = labo_poker::question::construit(&q).unwrap();
+            let o = Options::new(a.get(3).map_or(1, |x| x.parse().unwrap()), 2 << 30);
+            let r = analyse(&s.tournoi, &s.main, &s.tournoi.cadre(&s.corrections, Default::default()), &s.corrections, &o).unwrap();
+            let d = r.decisions.last().unwrap();
+            println!("{} {} équité {:?} pot {:.2} : {}", d.titre, d.main, d.equite, d.pot, d.choix.iter().map(|c| format!("{} {:.0} % ({:.2})", c.nom, 100.0 * c.freq, c.ev)).collect::<Vec<_>>().join(" | "));
+        }
         // multi <plateau> <pot> <tapis> <tours> : le solver à plusieurs contre l'exact, à deux joueurs
         Some("multi") => {
             use labo_poker::{multi, postflop::*};

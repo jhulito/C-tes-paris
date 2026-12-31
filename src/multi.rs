@@ -85,6 +85,11 @@ impl Default for Acquis {
     }
 }
 impl Acquis {
+    /// Celui livré avec le programme, appris sur des situations fictives (`atelier plusieurs-apprend`).
+    pub fn livre() -> &'static Self {
+        static LIVRE: std::sync::OnceLock<Acquis> = std::sync::OnceLock::new();
+        LIVRE.get_or_init(|| Self::lit(include_bytes!("../data/multi.bin")).expect("data/multi.bin"))
+    }
     pub fn octets(&self) -> Vec<u8> {
         self.sommes
             .iter()
@@ -635,6 +640,34 @@ impl Solveur {
         if rue + 3 == self.plateau.len() { None } else if rue == 1 { Some(&s.turn[joueur]) } else { Some(&s.river[joueur]) }
     }
 
+    /// Une carte tirée au hasard touche une des mains : combien de fois compter celles qui n'en touchent aucune.
+    /// Les mains adverses sont disjointes de celle qui regarde, mais supposées indépendantes entre elles.
+    fn part_perdue(&self, r: usize) -> f32 {
+        let reste = (49 - r) as f32;
+        reste / (reste - 2.0) * ((reste - 2.0) / (reste - 4.0)).powi(self.n as i32 - 1)
+    }
+
+    /// Valeur moyenne du coup pour chaque joueur avec les stratégies du moment, sur `essais` tirages.
+    pub fn bilan(&mut self, essais: usize) -> Vec<f32> {
+        let depart: Vec<_> = self.poids.iter().map(|w| Portee::new(w.clone())).collect();
+        (0..self.n)
+            .map(|i| {
+                let (mut x, mut t) = (0.0, 0.0);
+                let m: Vec<_> = (0..self.n).filter(|&q| q != i).map(|q| self.masse(i, q, &self.poids[q])).collect();
+                for h in 0..self.mains[i].len() {
+                    t += self.poids[i][h] * m.iter().map(|m| m[h]).product::<f32>();
+                }
+                for e in 0..essais {
+                    let s = self.suite(e);
+                    // poids nul : rien n'est appris
+                    let v = self.descend(0, i, &mut depart.iter().map(|p| Portee::new(p.w.clone())).collect(), &s, 0.0);
+                    x += v.iter().zip(&self.poids[i]).map(|(v, w)| v * w).sum::<f32>();
+                }
+                x / t / essais as f32
+            })
+            .collect()
+    }
+
     /// Valeur de chaque main du joueur `i` sous ce nœud. `poids` : importance de ce tour.
     fn descend(&mut self, noeud: usize, i: usize, portee: &mut Vec<Rc<Portee>>, s: &Suite, poids: f32) -> Vec<f32> {
         let nh = self.mains[i].len();
@@ -647,8 +680,7 @@ impl Solveur {
                 let suite = *suite as usize;
                 // les cartes qui tombent ne peuvent pas être dans les mains : on compense la part perdue
                 let rue = match &self.noeuds[suite] { Noeud::Choix { rue, .. } => *rue, _ => 2 };
-                let reste = (50 - rue) as f32;
-                let ech = reste / (reste - 2.0 * self.n as f32);
+                let ech = self.part_perdue(rue - 1);
                 let mut p: Vec<_> = portee.iter().zip(&s.libre[rue - 1]).map(|(a, b)| Portee::new(a.w.iter().zip(b).map(|(x, y)| x * y).collect())).collect();
                 let mut v = self.descend(suite, i, &mut p, s, poids);
                 v.iter_mut().zip(&s.libre[rue - 1][i]).for_each(|(x, l)| *x *= l * ech);
@@ -739,7 +771,7 @@ impl Solveur {
                     Portee::new(w)
                 }).clone())
                 .collect();
-            let ech: f32 = (rue..2).map(|r| (49 - r) as f32 / (49 - r - 2 * self.n) as f32).product();
+            let ech: f32 = (rue..2).map(|r| self.part_perdue(r)).product();
             let mut v = self.fin(g, 2, i, &p, s);
             (rue..2).for_each(|r| v.iter_mut().zip(&s.libre[r][i]).for_each(|(v, l)| *v *= l));
             v.iter_mut().for_each(|v| *v *= ech);
@@ -936,6 +968,19 @@ mod tests {
             t += w[k];
         }
         assert!((a - b).abs() / t < 0.2, "{} {}", a / t, b / t);
+    }
+
+    /// Sans prime ni ICM, ce que gagnent les trois joueurs ensemble est le pot (à 2 % près : les mains adverses sont supposées indépendantes).
+    #[test]
+    fn le_pot_se_partage() {
+        let p = cartes("Kd 8h 3c");
+        let r: Vec<Vec<f32>> = (0..3).map(large).collect();
+        let gain = |i: usize, t: &[f64], _: &[usize]| t[i] - 12.0;
+        let partie = Partie { plateau: &p, joueurs: r.iter().map(|r| Joueur { tapis: 12.0, range: r.clone() }).collect(), pot: 6.75, ligne: vec![], utilite: &gain, acquis: Some(Acquis::livre()) };
+        let mut s = Solveur::new(&partie);
+        s.itere(60);
+        let b = s.bilan(60);
+        assert!((b.iter().sum::<f32>() - 6.75).abs() < 0.2, "{b:?}");
     }
 
     /// Le brelan mise, le tirage raté se couche, et les pots annexes vont aux bons joueurs.

@@ -1216,7 +1216,7 @@ fn rue_multi(c: &Contexte, e: &mut Etat, rue: Rue, plateau: &[Carte], gestes: &[
         pot: e.pot,
         ligne,
         utilite: &utilite,
-        acquis: None,
+        acquis: Some(Acquis::livre()),
     };
     let (budget, tours, essais) = match o.passe {
         0 | 9 => (2500, 250, 150),

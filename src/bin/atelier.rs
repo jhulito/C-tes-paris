@@ -221,6 +221,50 @@ fn main() {
             println!("({} flops)", flops.len());
             std::fs::write(&a[2], s.octets()).unwrap();
         }
+        // relit <historiques> <dossier de relevés> <part> <sur> : apprend de tous les flops à deux
+        // joueurs d'historiques réels, même ceux où le héros s'était couché. Un relevé par main.
+        Some("relit") => {
+            use labo_poker::{analyse::*, winamax::*};
+            let mut m = labo_poker::magasin::Magasin::memoire();
+            let v: Vec<(String, String)> = std::fs::read_dir(&a[2]).unwrap().flatten().map(|e| (e.file_name().to_string_lossy().into_owned(), decode(&std::fs::read(e.path()).unwrap()))).collect();
+            m.ajoute_textes(v, false);
+            let mut l = vec![];
+            for t in m.tournois.values() {
+                for x in &t.mains {
+                    let hors = x.gestes.iter().filter(|g| g.rue == Rue::Preflop && g.coup == Coup::Fold).count();
+                    if x.plateau.len() < 3 || x.joueurs.len() - hors != 2 { continue }
+                    let premier = |p: Option<usize>| x.gestes.iter().position(|g| g.rue == Rue::Flop && p.is_none_or(|p| g.joueur == p));
+                    let Some(i) = premier(Some(x.heros)).or(premier(None)) else { continue };
+                    let mut x = x.clone();
+                    let sien = x.gestes[i].joueur == x.heros;
+                    x.heros = x.gestes[i].joueur;
+                    x.gestes.truncate(i + 1);
+                    x.plateau.truncate(3);
+                    if !sien {
+                        // seules les ranges comptent : ses cartes ne servent qu'à poser la question
+                        let mut c = (0..52).filter(|c| !x.plateau.contains(c));
+                        x.joueurs[x.heros].cartes = Some([c.next().unwrap(), c.next().unwrap()]);
+                    }
+                    l.push((t.clone(), x, sien));
+                }
+            }
+            // les mains du joueur d'abord
+            l.sort_by(|x, y| (!x.2, &x.1.id).cmp(&(!y.2, &y.1.id)));
+            let (part, sur): (usize, usize) = (a[4].parse().unwrap(), a[5].parse().unwrap());
+            eprintln!("{} flops, dont {} au joueur", l.len(), l.iter().filter(|x| x.2).count());
+            for (_, (t, x, sien)) in l.iter().enumerate().filter(|(k, _)| k % sur == part) {
+                let f = format!("{}/{}.csv", a[3], x.id);
+                if std::path::Path::new(&f).exists() { continue }
+                let c = Default::default();
+                let ecrit = |v: Vec<labo_poker::instinct::Exemple>| releve_csv(&f, &v);
+                let o = Options { apprend: Some(&ecrit), ..Options::new(9, 1500 << 20) };
+                let t0 = std::time::Instant::now();
+                match analyse(t, x, &t.cadre(&c, Default::default()), &c, &o) {
+                    Ok(r) => println!("{}", serde_json::json!({"s": t0.elapsed().as_secs_f64(), "sien": sien, "d": r.decisions.iter().find(|d| d.rue == Rue::Flop), "id": x.id})),
+                    Err(e) => println!("{}", serde_json::json!({"id": x.id, "e": e})),
+                }
+            }
+        }
         // ecole <graine> <nombre> <releve.csv> : flops fictifs variés, pour apprendre
         Some("ecole") => {
             use labo_poker::{analyse::*, question::*};
@@ -253,15 +297,7 @@ fn main() {
                 };
                 let Ok(s) = construit(&q) else { continue };
                 let t0 = std::time::Instant::now();
-                let ecrit = |v: Vec<labo_poker::instinct::Exemple>| {
-                    use std::io::Write;
-                    let mut t = String::new();
-                    for x in v {
-                        let i = x.x;
-                        t += &format!("{:.4},{:.4},{:.4},{},{:.4},{},{:.4},{},{},{},{:.4},{:.6}\n", i.e, i.h, i.c, i.position, i.s, i.agresseur, i.m, i.couleur, i.paire, i.suite, x.y, x.poids);
-                    }
-                    std::fs::OpenOptions::new().append(true).create(true).open(&a[4]).unwrap().write_all((t + "#\n").as_bytes()).unwrap();
-                };
+                let ecrit = |v: Vec<labo_poker::instinct::Exemple>| releve_csv(&a[4], &v);
                 let o = Options { apprend: Some(&ecrit), ..Options::new(9, 1500 << 20) };
                 let r = analyse(&s.tournoi, &s.main, &s.tournoi.cadre(&s.corrections, Default::default()), &s.corrections, &o);
                 fait += 1;
@@ -465,4 +501,14 @@ fn ranges() -> std::collections::BTreeMap<String, labo_poker::references::Chart>
             v
         })
         .collect()
+}
+
+fn releve_csv(f: &str, v: &[labo_poker::instinct::Exemple]) {
+    use std::io::Write;
+    let mut t = String::new();
+    for x in v {
+        let i = &x.x;
+        t += &format!("{:.4},{:.4},{:.4},{},{:.4},{},{:.4},{},{},{},{:.4},{:.6}\n", i.e, i.h, i.c, i.position, i.s, i.agresseur, i.m, i.couleur, i.paire, i.suite, x.y, x.poids);
+    }
+    std::fs::OpenOptions::new().append(true).create(true).open(f).unwrap().write_all((t + "#\n").as_bytes()).unwrap();
 }

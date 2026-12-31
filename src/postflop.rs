@@ -2,7 +2,8 @@
 
 use crate::cartes::*;
 use postflop_solver::*;
-use std::time::{Duration, Instant};
+use crate::horloge::Instant;
+use std::time::Duration;
 
 /// Unités entières par grosse blinde dans l'arbre postflop.
 pub const UNITE: f64 = 100.0;
@@ -44,6 +45,67 @@ pub fn range_combos(classes: &[f32]) -> Vec<f32> {
 
 pub fn index_combo(a: Carte, b: Carte) -> usize {
     card_pair_to_index(a, b)
+}
+
+/// Signature d'un combo au flop : ses cartes de chaque couleur présente au tableau (tirages couleur).
+fn signature(a: Carte, b: Carte, plateau: &[Carte]) -> usize {
+    let mut s = 0;
+    for c in 0..4u8 {
+        if plateau.iter().any(|x| x & 3 == c) {
+            s = s * 3 + (a & 3 == c) as usize + (b & 3 == c) as usize;
+        }
+    }
+    s
+}
+
+/// Ne garde qu'une part des combos, répartis régulièrement par tirage couleur puis par classe :
+/// l'arbre rétrécit d'autant et les proportions de la range sont conservées. `garde` reste toujours.
+pub fn echantillon(range: &[f32], plateau: &[Carte], part: f64, garde: Option<usize>) -> Vec<f32> {
+    let mut v: Vec<(usize, usize, usize)> = tous_combos()
+        .into_iter()
+        .filter(|&(a, b, _)| range[index_combo(a, b)] > 0.0 && !plateau.contains(&a) && !plateau.contains(&b))
+        .map(|(a, b, k)| (signature(a, b, plateau), k, index_combo(a, b)))
+        .collect();
+    v.sort_unstable();
+    let mut r = vec![0.0; range.len()];
+    for (n, x) in v.iter().enumerate() {
+        if ((n + 1) as f64 * part).floor() > (n as f64 * part).floor() || garde == Some(x.2) {
+            r[x.2] = range[x.2];
+        }
+    }
+    r
+}
+
+/// Range complète après la rue, d'après l'évolution des combos gardés les plus semblables.
+pub fn complete(avant: &[f32], garde: &[f32], apres: &[f32], plateau: &[Carte]) -> Vec<f32> {
+    use std::collections::HashMap;
+    let mut fin: HashMap<(usize, usize), (f32, f32)> = HashMap::new();
+    let mut gros: HashMap<usize, (f32, f32)> = HashMap::new();
+    let mut tout = (0.0f32, 1e-9f32);
+    let combos = tous_combos();
+    for &(a, b, k) in &combos {
+        let i = index_combo(a, b);
+        if garde[i] > 0.0 {
+            for t in [fin.entry((signature(a, b, plateau), k)).or_default(), gros.entry(k).or_default(), &mut tout] {
+                t.0 += apres[i];
+                t.1 += garde[i];
+            }
+        }
+    }
+    let mut r = vec![0.0; avant.len()];
+    for &(a, b, k) in &combos {
+        let i = index_combo(a, b);
+        if avant[i] <= 0.0 || plateau.contains(&a) || plateau.contains(&b) {
+            continue;
+        }
+        r[i] = if garde[i] > 0.0 {
+            apres[i]
+        } else {
+            let t = fin.get(&(signature(a, b, plateau), k)).or(gros.get(&k)).unwrap_or(&tout);
+            avant[i] * t.0 / t.1.max(1e-9)
+        };
+    }
+    r
 }
 
 fn tailles(d: &Demande) -> [[BetSizeOptions; 2]; 3] {
@@ -207,4 +269,25 @@ pub fn resout(jeu: &mut PostFlopGame, cible: f32, max_iter: u32, memoire_max: u6
     }
     finalize(jeu);
     Ok(e)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn echantillon_garde_les_proportions() {
+        let r = range_combos(&[1.0; 169]);
+        let p: Vec<Carte> = ["Ks", "7s", "2c"].iter().map(|x| lire_carte(x).unwrap()).collect();
+        let moi = index_combo(lire_carte("3d").unwrap(), lire_carte("4h").unwrap());
+        let e = echantillon(&r, &p, 0.3, Some(moi));
+        assert_eq!(e[moi], 1.0);
+        let (t, n): (f32, f32) = (e.iter().sum(), 1176.0);
+        assert!((t / n - 0.3).abs() < 0.01, "{t}");
+        let piques = |v: &[f32]| tous_combos().iter().filter(|c| c.0 & 3 == 3 && c.1 & 3 == 3 && v[index_combo(c.0, c.1)] > 0.0).count() as f32;
+        assert!((piques(&e) / 55.0 - 0.3).abs() < 0.03);
+        // une range inchangée par la rue est retrouvée entière
+        let c = complete(&r, &e, &e, &p);
+        assert!((c.iter().sum::<f32>() - n).abs() < 0.1);
+    }
 }

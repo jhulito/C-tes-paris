@@ -136,7 +136,7 @@ fn main() {
             let corr = Default::default();
             let cadre = t.cadre(&corr, Default::default());
             for m in &t.mains {
-                let o = labo_poker::analyse::Options { passe: 1, memoire_max: 6 << 30, stop: &|| false };
+                let o = labo_poker::analyse::Options { passe: 1, memoire_max: 6 << 30, economie: std::env::var("ECO").ok().map(|x| x.parse().unwrap()), stop: &|| false };
                 match labo_poker::analyse::analyse(&t, m, &cadre, &corr, &o) {
                     Ok(x) => {
                         println!("== {} perte {:.2} bb en {} ms {:?} {:?}", x.main, x.perte, x.duree_ms, x.infos, x.alertes);

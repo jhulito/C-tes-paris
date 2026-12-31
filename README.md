@@ -58,3 +58,13 @@ Tes données restent sur ton PC, dans `%APPDATA%\LaboPoker` (ou `~/.labo-poker`)
 ## Licence
 
 AGPL-3.0, comme `postflop-solver` (Wataru Inariba), copié dans `vendor/` avec des modifications : table de gains par combinaison de tapis, EV absolues, correctifs de compilation. Les exemples de `tests/donnees` dérivent de [fpdb-3](https://github.com/jejellyroll-fr/fpdb-3), pseudos changés.
+
+## Version téléphone
+
+`outils/page.sh` assemble dans `dist/page` une page web où le solver tourne dans le navigateur (WebAssembly, iOS 16.4 ou plus récent) : aucun ordinateur à laisser allumé. On y dépose les fichiers d'historique ; ils sont gardés sur l'appareil et, si l'hébergeur le propose (`claude.use("db")`), dans un espace privé partagé entre les appareils.
+
+Différences avec la version ordinateur :
+
+- au flop, seule une partie des combos est résolue pour tenir en mémoire : les écarts d'environ 0,1 bb ne sont pas significatifs, et les verdicts en tiennent compte ;
+- la page doit rester ouverte pendant les calculs ;
+- pas de labo libre : une page web ne peut pas savoir si Winamax est ouvert.

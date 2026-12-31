@@ -9,5 +9,10 @@ pub mod tournoi;
 pub mod analyse;
 pub mod references;
 pub mod magasin;
+pub mod horloge;
+#[cfg(target_arch = "wasm32")]
+pub mod page;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod serveur;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod verrou;

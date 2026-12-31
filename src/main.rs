@@ -131,7 +131,7 @@ fn travaille(magasin: Arc<Mutex<Magasin>>) {
             // une correction annule le calcul ; une demande de l'utilisateur passe avant l'automatique
             m.generation != generation || (passe == 2 && m.demandes.front().is_some_and(|d| d.0 != id && d.1 == 1))
         };
-        let o = Options { passe, memoire_max, stop: &stop };
+        let o = Options { passe, memoire_max, economie: None, stop: &stop };
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             analyse(&t, main, &t.cadre(&corr, structure), &corr, &o)
         }))

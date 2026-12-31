@@ -47,7 +47,7 @@ pub struct Magasin {
     /// main -> tournoi
     index: HashMap<String, String>,
     vus: HashMap<PathBuf, SystemTime>,
-    par_fichier: HashMap<PathBuf, (Vec<Main>, Option<Resume>)>,
+    par_fichier: HashMap<PathBuf, (Vec<Main>, Vec<Resume>)>,
     pub demandes: VecDeque<(String, u8)>,
     /// Mains impossibles à analyser (raison), pour ne pas boucler dessus
     pub echecs: HashMap<String, String>,
@@ -56,9 +56,7 @@ pub struct Magasin {
     pub generation: u64,
 }
 
-pub fn maintenant() -> i64 {
-    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
-}
+pub use crate::horloge::maintenant;
 
 pub fn dossier_donnees() -> PathBuf {
     let var = |v: &str| std::env::var_os(v).map(PathBuf::from);
@@ -72,10 +70,59 @@ fn nom_sur(id: &str) -> String {
     id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect()
 }
 
+/// Un même fichier peut réunir plusieurs résumés (historiques collés bout à bout).
+fn resumes(texte: &str) -> Vec<Resume> {
+    let mut debuts: Vec<usize> = texte.match_indices("Winamax Poker - Tournament summary").map(|x| x.0).collect();
+    debuts.push(texte.len());
+    debuts.windows(2).filter_map(|d| lire_resume(&texte[d[0]..d[1]])).collect()
+}
+
 impl Magasin {
+    /// Sans disque : la page web se charge de conserver les données.
+    pub fn memoire() -> Self {
+        let mut reglages = Reglages::default();
+        reglages.approfondir = false;
+        Self {
+            racine: PathBuf::new(),
+            reglages,
+            tournois: Default::default(),
+            analyses: Default::default(),
+            index: Default::default(),
+            vus: Default::default(),
+            par_fichier: Default::default(),
+            demandes: Default::default(),
+            echecs: Default::default(),
+            en_cours: None,
+            generation: 0,
+        }
+    }
+
+    /// Lit des historiques fournis par leur contenu. Renvoie le nombre de mains nouvelles.
+    pub fn ajoute_textes(&mut self, textes: Vec<(String, String)>) -> usize {
+        let avant = self.index.len();
+        for (nom, t) in textes {
+            let t = t.trim_start_matches('\u{feff}');
+            self.par_fichier.insert(PathBuf::from(nom), (lire_mains(t), resumes(t)));
+        }
+        self.regroupe();
+        self.index.len() - avant.min(self.index.len())
+    }
+
+    pub fn retire(&mut self, prefixe: &str) {
+        self.par_fichier.retain(|f, _| !f.to_string_lossy().starts_with(prefixe));
+        self.regroupe();
+        let index = &self.index;
+        self.analyses.retain(|id, _| index.contains_key(id));
+    }
+
+    pub fn accepte(&self, a: &Analyse) -> bool {
+        a.version == VERSION && self.index.contains_key(&a.main) && self.analyses.get(&a.main).is_none_or(|b| b.passe < a.passe)
+    }
+
     pub fn ouvre(racine: PathBuf) -> std::io::Result<Self> {
         std::fs::create_dir_all(racine.join("analyses"))?;
         let f = racine.join("reglages.json");
+        #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
         let mut reglages: Reglages = match std::fs::read_to_string(&f) {
             Ok(s) => serde_json::from_str(&s).map_err(|e| {
                 std::io::Error::new(std::io::ErrorKind::InvalidData, format!("{} illisible : {e}", f.display()))
@@ -83,9 +130,12 @@ impl Magasin {
             Err(_) => Default::default(),
         };
         if reglages.cle.len() < 24 {
-            let mut b = [0u8; 16];
-            getrandom::getrandom(&mut b).expect("générateur aléatoire indisponible");
-            reglages.cle = b.iter().map(|x| format!("{x:02x}")).collect();
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let mut b = [0u8; 16];
+                getrandom::getrandom(&mut b).expect("générateur aléatoire indisponible");
+                reglages.cle = b.iter().map(|x| format!("{x:02x}")).collect();
+            }
         }
         let mut s = Self {
             racine,
@@ -144,7 +194,7 @@ impl Magasin {
                 self.vus.insert(f.clone(), date);
                 let Ok(o) = std::fs::read(&f) else { continue };
                 let t = decode(&o);
-                self.par_fichier.insert(f, (lire_mains(&t), lire_resume(&t)));
+                self.par_fichier.insert(f, (lire_mains(&t), resumes(&t)));
                 change = true;
             }
         }
@@ -157,12 +207,12 @@ impl Magasin {
     fn regroupe(&mut self) {
         let mut t: HashMap<String, Tournoi> = HashMap::new();
         let nouveau = |id: &str, nom: &str| Tournoi { id: id.into(), nom: nom.into(), mains: vec![], resume: None };
-        for (mains, resume) in self.par_fichier.values() {
+        for (mains, resumes) in self.par_fichier.values() {
             for m in mains {
                 let x = t.entry(m.tournoi.clone()).or_insert_with(|| nouveau(&m.tournoi, &m.nom_tournoi));
                 x.mains.push(m.clone());
             }
-            if let Some(r) = resume {
+            for r in resumes {
                 let x = t.entry(r.tournoi.clone()).or_insert_with(|| nouveau(&r.tournoi, &r.nom));
                 x.resume = Some(r.clone());
             }
@@ -198,8 +248,13 @@ impl Magasin {
     /// Prochaine main à traiter : demandes de l'utilisateur, puis tournois récents, puis
     /// approfondissement des mains douteuses.
     pub fn prochaine(&mut self) -> Option<(String, u8)> {
+        self.prochaine_sauf(&[])
+    }
+
+    /// `sauf` : mains déjà en cours de calcul ailleurs.
+    pub fn prochaine_sauf(&mut self, sauf: &[String]) -> Option<(String, u8)> {
         while let Some((id, p)) = self.demandes.pop_front() {
-            if !self.faite(&id, p) && self.tournoi_de(&id).is_some_and(|t| Self::analysable(&t)) {
+            if !sauf.contains(&id) && !self.faite(&id, p) && self.tournoi_de(&id).is_some_and(|t| Self::analysable(&t)) {
                 return Some((id, p));
             }
         }
@@ -208,14 +263,14 @@ impl Magasin {
             self.tournois.values().filter(|t| Self::analysable(t) && t.mains[0].date >= seuil).collect();
         v.sort_by_key(|t| -t.mains[0].date);
         for t in &v {
-            if let Some(m) = t.mains.iter().find(|m| !self.faite(&m.id, 1)) {
+            if let Some(m) = t.mains.iter().find(|m| !self.faite(&m.id, 1) && !sauf.contains(&m.id)) {
                 return Some((m.id.clone(), 1));
             }
         }
         if self.reglages.approfondir {
             for t in &v {
                 for m in &t.mains {
-                    if self.analyses.get(&m.id).is_some_and(|a| a.passe < 2 && merite_mieux(a)) && !self.faite(&m.id, 2) {
+                    if self.analyses.get(&m.id).is_some_and(|a| a.passe < 2 && merite_mieux(a)) && !self.faite(&m.id, 2) && !sauf.contains(&m.id) {
                         return Some((m.id.clone(), 2));
                     }
                 }
@@ -225,7 +280,7 @@ impl Magasin {
     }
 
     pub fn ajoute(&mut self, a: Analyse) {
-        if let Some(t) = self.index.get(&a.main) {
+        if let Some(t) = self.index.get(&a.main).filter(|_| !self.racine.as_os_str().is_empty()) {
             let f = self.racine.join("analyses").join(format!("{}.jsonl", nom_sur(t)));
             let r = std::fs::OpenOptions::new().create(true).append(true).open(f).and_then(|mut f| {
                 writeln!(f, "{}", serde_json::to_string(&a)?)
@@ -243,6 +298,11 @@ impl Magasin {
         for m in &t.mains {
             self.analyses.remove(&m.id);
             self.echecs.remove(&m.id);
+        }
+        if self.racine.as_os_str().is_empty() {
+            self.generation += 1;
+            self.demandes.extend(t.mains.iter().map(|m| (m.id.clone(), 1)));
+            return;
         }
         let _ = std::fs::remove_file(self.racine.join("analyses").join(format!("{}.jsonl", nom_sur(tournoi))));
         self.generation += 1;

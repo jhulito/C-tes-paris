@@ -10,6 +10,7 @@ function h(tag, props, ...enfants) {
     if (v == null || v === false) continue;
     if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
     else if (k === 'style') e.style.cssText = v;
+    else if (k === 'href' && v.startsWith('#/')) e.href = code(v);
     else if (k in e && k !== 'list') e[k] = v;
     else e.setAttribute(k, v);
   }
@@ -44,6 +45,7 @@ function prendCle(t) {
   return true;
 }
 async function api(chemin, corps) {
+  if (window.moteur) return window.moteur.api(chemin, corps); // version téléphone : tout se calcule dans la page
   let r;
   try {
     r = await fetch('/api/' + chemin, { method: corps ? 'POST' : 'GET', headers: { 'X-Cle': cle || '' }, body: corps ? JSON.stringify(corps) : undefined });
@@ -57,10 +59,15 @@ async function api(chemin, corps) {
 // ---------- navigation ----------
 const ONGLETS = [['tournois', 'Tournois'], ['bilan', 'Bilan'], ['ranges', 'Ranges'], ['labo', 'Labo'], ['reglages', 'Réglages']];
 const PAGES = {};
+// Une adresse interne ressemble à « #/ranges/25/rfi/BTN ». Dans la version téléphone, l'hébergeur
+// n'accepte que lettres, chiffres et tirets : on traduit à l'aller et au retour.
+const code = (a) => window.moteur ? '#' + a.replace(/^#\/?/, '').replace(/vs_/g, 'vsx').replace(/\//g, '--') : a;
+const lieu = () => window.moteur ? location.hash.replace(/^#/, '').replace(/--/g, '/').replace(/vsx/g, 'vs_') : location.hash.replace(/^#\/?/, '');
+const va = (a) => { location.hash = code(a); };
 let minuteur, jeton = 0;
 async function route() {
-  if (prendCle(location.hash)) { history.replaceState(null, '', '#/tournois'); }
-  const [nom, ...reste] = location.hash.replace(/^#\/?/, '').split('/');
+  if (!window.moteur && prendCle(location.hash)) { history.replaceState(null, '', '#/tournois'); }
+  const [nom, ...reste] = lieu().split('/');
   const page = PAGES[nom] ? nom : 'tournois';
   const actif = { tournoi: 'tournois', main: 'tournois' }[page] || page;
   $('#onglets').replaceChildren(...ONGLETS.map(([k, t]) => h('a', { href: '#/' + k, 'aria-current': k === actif ? 'page' : null }, t)));
@@ -188,16 +195,23 @@ async function relance(id) { await api('analyser', { main: id }); dire('Main pla
 
 function contexte(i, d, m) {
   const c = i.chrono, min = (s) => `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')}`;
-  const bouge = () => {
-    const n = Number(prompt('Combien de joueurs restaient à ce moment ? (visible dans le lobby du tournoi)', i.restants || ''));
-    if (!(n >= 2)) return;
-    api('tournoi/' + encodeURIComponent(d.tournoi.id)).then((t) => api('corrections', { tournoi: t.id, corrections: { ...t.corrections, restants: { ...t.corrections.restants, [m.id]: Math.round(n) } } })).then(() => { dire('Enregistré, le tournoi est recalculé'); route(); }, (e) => dire(e.message));
+  const nb = h('input', { type: 'number', min: 2, inputMode: 'numeric', value: i.restants || '', 'aria-label': 'Joueurs restants' });
+  const envoi = async () => {
+    const n = Number(nb.value);
+    if (!(n >= 2)) return dire('Indique un nombre de joueurs');
+    try {
+      const t = await api('tournoi/' + encodeURIComponent(d.tournoi.id));
+      await api('corrections', { tournoi: t.id, corrections: { ...t.corrections, restants: { ...t.corrections.restants, [m.id]: Math.round(n) } } });
+      dire('Enregistré, le tournoi est recalculé'); route();
+    } catch (e) { dire(e.message); }
   };
-  return h('p.doux.petit', {},
+  const saisie = h('div.saisie', { hidden: true }, h('label', {}, 'Joueurs restants à ce moment', nb), h('button', { onclick: envoi }, 'Enregistrer'));
+  const bouge = () => { clearTimeout(minuteur); saisie.hidden = !saisie.hidden; if (!saisie.hidden) nb.focus(); };
+  return h('div', {}, h('p.doux.petit', {},
     i.icm ? [`Environ ${fmt(i.restants, 0)} joueurs restants, ${fmt(i.payes, 0)} payés, tapis moyen ${fmt(i.tapis_moyen, 0)} bb. `, h('button.lien', { onclick: bouge }, 'Corriger'), '. ',
       i.pression < 0.97 && `Pression ICM : doubler ton tapis rapporte ${pct(i.pression)} de ce que le perdre te coûte. `] : 'Sans ICM. ',
     `Niveau ${fmt(m.sb, 0)}/${fmt(m.bb, 0)} ante ${fmt(m.ante, 0)}`,
-    c.duree > 0 && `, encore ${min(c.reste)}. Au niveau suivant tu aurais ${fmt(m.joueurs[m.heros].tapis / c.bb_suivante, 0)} bb.`);
+    c.duree > 0 && `, encore ${min(c.reste)}. Au niveau suivant tu aurais ${fmt(m.joueurs[m.heros].tapis / c.bb_suivante, 0)} bb.`), saisie);
 }
 
 /** Couleur d'une action : la famille donne la teinte, l'ordre des tailles donne l'intensité. */
@@ -253,7 +267,7 @@ PAGES.ranges = async (arg) => {
   let [prof, type, moi, lui] = (arg || '30/rfi/BTN').split('/');
   prof = +prof;
   const dispo = (t, m, l) => charts[[prof, t, m, l].filter(Boolean).join('/')];
-  const aller = (t, m, l) => { location.hash = '#/ranges/' + [prof, t, m, l].filter(Boolean).join('/'); };
+  const aller = (t, m, l) => { va('#/ranges/' + [prof, t, m, l].filter(Boolean).join('/')); };
   const valide = (t, m, l) => { // garde la position si elle existe dans ce type de spot
     if (t === 'rfi') return aller(t, dispo(t, m) ? m : 'BTN');
     const lui2 = POS.find((x) => x === l && dispo(t, m, x)) || POS.find((x) => dispo(t, m, x));
@@ -264,7 +278,7 @@ PAGES.ranges = async (arg) => {
   const moiListe = POS.filter((p) => type === 'rfi' ? dispo('rfi', p) : POS.some((q) => dispo(type, p, q)));
   const total = (g) => { let s = 0; for (let k = 0; k < 169; k++) s += lire(g, k) * combos(k); return s / 1326; };
   return [h('h1', {}, 'Ranges préflop 6-max'), h('p.doux', {}, 'Le cadre de base : tapis égaux, ante de 12,5 % par joueur, sans prime ni ICM. Dans l’analyse de tes mains, la solution est recalculée avec les vrais tapis, primes et places payées.'),
-    seg(profs.map((p) => [p, p + ' bb']), prof, (p) => { location.hash = '#/ranges/' + [p, type, moi, lui].filter(Boolean).join('/'); }),
+    seg(profs.map((p) => [p, p + ' bb']), prof, (p) => { va('#/ranges/' + [p, type, moi, lui].filter(Boolean).join('/')); }),
     seg([['rfi', 'Ouvrir'], ['vs_open', 'Face à une ouverture'], ['vs_3bet', 'Face à un 3-bet']], type, (t) => valide(t, moi, lui)),
     h('p.petit.doux', {}, 'Ta position'), seg(moiListe.map((p) => [p, p]), moi, (p) => valide(type, p, lui)),
     type !== 'rfi' && [h('p.petit.doux', {}, type === 'vs_open' ? 'Celui qui ouvre' : 'Celui qui 3-bet'), seg(POS.filter((q) => dispo(type, moi, q)).map((p) => [p, p]), lui, (p) => valide(type, moi, p))],
@@ -320,7 +334,7 @@ PAGES.bilan = async () => {
   const total = Object.values(b.verdicts).reduce((a, x) => a + x, 0);
   if (!total) return [h('h1', {}, 'Bilan'), h('p', {}, 'Le bilan se remplit au fil des analyses. Reviens quand un premier tournoi aura été traité.')];
   const bons = (b.verdicts.parfait || 0) + (b.verdicts.correct || 0), max = Math.max(...b.evolution.map((e) => e.perte_100), 1), info = h('p.petit.num', { style: 'min-height:1.5em' }, 'Touche une barre pour voir le tournoi.');
-  return [h('h1', {}, `${pct(bons / total)} de bonnes décisions`), h('p.doux', {}, `Sur ${fmt(total, 0)} décisions évaluées. Il reste ${fmt((b.verdicts.erreur || 0) + (b.verdicts.grosse_erreur || 0), 0)} erreurs nettes et ${fmt(b.verdicts.imprecision || 0, 0)} imprécisions.`),
+  return [h('h1', {}, `${pct(bons / total)} de bonnes décisions`), h('p.doux', {}, `Sur ${fmt(total, 0)} décisions évaluées. Il reste ${fmt((b.verdicts.erreur || 0) + (b.verdicts.grosse_erreur || 0), 0)} erreurs nettes et ${fmt(b.verdicts.imprecision || 0, 0)} imprécision${b.verdicts.imprecision > 1 ? 's' : ''}.`),
     h('h2', {}, 'Ce qui te coûte le plus'),
     !b.fuites.length ? h('p.doux', {}, 'Aucune erreur notable pour l’instant.') : h('div.liste', {}, b.fuites.map((f) => h('div.ligne', {}, h('h3', {}, `${f.situation} : ${f.tendance}`), h('div.droite.num', {}, h('b', {}, `−${fmt(f.perte)} bb`)),
       h('div.petit.doux', {}, `${f.erreurs} fois sur ${f.decisions} dans cette situation`), h('div.droite.petit', {}, 'voir ', f.mains.slice(0, 3).map((m, i) => [i > 0 && ', ', h('a', { href: '#/main/' + encodeURIComponent(m) }, `main ${i + 1}`)]))))),
@@ -350,4 +364,4 @@ PAGES.reglages = async () => {
 };
 
 addEventListener('hashchange', route);
-route();
+if (!window.moteur) route();

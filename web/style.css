@@ -8,7 +8,7 @@
   --rouge: #c22736; --lien: #0b6b58;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme=light]) {
     --fond: #14181a; --carte: #1d2325; --creux: #283033; --trait: #353f42;
     --encre: #edf1ef; --encre2: #a0aaa6;
     --fold: #56605d; --passif: #00a888; --mise1: #f0a27c; --mise2: #e76624; --mise3: #a9440f; --tapis: #338ced;
@@ -17,6 +17,16 @@
     --rouge: #ff7d87; --lien: #5fd0b8;
   }
 }
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] {
+    color-scheme: dark;
+    --fond: #14181a; --carte: #1d2325; --creux: #283033; --trait: #353f42;
+    --encre: #edf1ef; --encre2: #a0aaa6;
+    --fold: #56605d; --passif: #00a888; --mise1: #f0a27c; --mise2: #e76624; --mise3: #a9440f; --tapis: #338ced;
+    --bon: #6fd3a0; --moyen: #e9c25a; --mauvais: #ff9f70; --grave: #ff8b92;
+    --bon-f: #173528; --moyen-f: #3a3013; --mauvais-f: #42261a; --grave-f: #452025;
+    --rouge: #ff7d87; --lien: #5fd0b8;
+  }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--fond); color: var(--encre); font: 16px/1.45 system-ui, sans-serif; -webkit-text-size-adjust: 100%; padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
 main { max-width: 860px; margin: 0 auto; padding: 16px 14px 24px; }
@@ -90,3 +100,7 @@ details { margin: 10px 0; } summary { cursor: pointer; padding: 6px 0; font-weig
 .barres i { display: block; width: 100%; background: var(--tapis); border-radius: 4px 4px 0 0; } .barres button:hover i, .barres button:focus-visible i { opacity: .7; }
 #statut { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(66px + env(safe-area-inset-bottom)); background: var(--encre); color: var(--fond); border-radius: 8px; padding: 9px 14px; font-size: 14px; z-index: 9; } #statut:empty { display: none; }
 @media (max-width: 430px) { .opt { grid-template-columns: 1.3fr .8fr 46px 74px; gap: 7px; font-size: 14px; } }
+[hidden] { display: none !important; }
+.saisie { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; margin: 8px 0; } .saisie label { flex: 1 1 160px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; } ol { padding-left: 22px; } ol li { margin: 6px 0; }
+.etat { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--creux); border-radius: 8px; padding: 8px 8px 8px 12px; font-size: 14px; margin: 8px 0; }

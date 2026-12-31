@@ -107,6 +107,9 @@ pub struct Options<'a> {
     /// 1 = première passe, 2 = approfondie
     pub passe: u8,
     pub memoire_max: u64,
+    /// Appareil modeste (téléphone) : mémoire visée pour un arbre, en Mo. Au flop, on ne garde
+    /// qu'une partie des combos s'il le faut pour y tenir.
+    pub economie: Option<u64>,
     pub stop: &'a (dyn Fn() -> bool + Sync),
 }
 
@@ -163,7 +166,7 @@ struct Contexte<'a> {
 }
 
 pub fn analyse(t: &Tournoi, m: &Main, cadre: &Cadre, corr: &Corrections, o: &Options) -> Result<Analyse, String> {
-    let depart = std::time::Instant::now();
+    let depart = crate::horloge::Instant::now();
     let n = m.joueurs.len();
     if n > MAX_J {
         return Err("table de plus de 6 joueurs".into());
@@ -235,7 +238,7 @@ pub fn analyse(t: &Tournoi, m: &Main, cadre: &Cadre, corr: &Corrections, o: &Opt
         let mut s = Solver::new(cfg, modele);
         // arbres géants (pots limpés à plusieurs) : moins d'itérations, sans descendre sous 80
         let it = iterations.min((iterations * 6000 / s.nb_noeuds().max(1)).max(80));
-        let t = std::time::Instant::now();
+        let t = crate::horloge::Instant::now();
         let d = s.resout_ligne(it, (!postflop).then_some(h));
         if std::env::var_os("LABO_POKER_CHRONO").is_some() {
             eprintln!("préflop : {} nœuds, {it} itérations, {:?}", s.nb_noeuds(), t.elapsed());
@@ -528,6 +531,8 @@ struct Etat {
     pot: f64,
     vivants: Vec<usize>,
     ranges: Vec<Vec<f32>>, // 1326 combos par joueur
+    /// Incertitude (part du pot) héritée d'un flop résolu sur une partie des combos
+    flou: f32,
 }
 
 fn joue_postflop(c: &Contexte, issue: &Issue, o: &Options, sortie: &mut Vec<DecisionVue>, alertes: &mut Vec<String>) -> Result<(), String> {
@@ -539,6 +544,7 @@ fn joue_postflop(c: &Contexte, issue: &Issue, o: &Options, sortie: &mut Vec<Deci
         pot: issue.mis.iter().sum::<f64>() + ante.iter().sum::<f64>(),
         vivants: issue.ranges.iter().map(|r| r.0).collect(),
         ranges: vec![vec![]; n],
+        flou: 0.0,
     };
     for (p, r) in &issue.ranges {
         e.ranges[*p] = range_combos(r);
@@ -563,6 +569,9 @@ fn joue_postflop(c: &Contexte, issue: &Issue, o: &Options, sortie: &mut Vec<Deci
         e.ranges[h][moi] = e.ranges[h][moi].max(0.05 * max);
         if e.vivants.len() == 2 {
             rue_a_deux(c, &mut e, rue, plateau, &gestes, moi, agresseur, o, sortie, derniere_heros)?;
+            if rue == Rue::Flop && e.flou > 0.0 {
+                alertes.push("Calcul allégé au flop (une partie des mains possibles) : un écart de 0,1 bb environ sur la suite ne veut rien dire.".into());
+            }
         } else {
             if rue == Rue::Flop {
                 alertes.push(format!("Flop à {} joueurs : pas de solution exacte, estimation par équité jusqu'à ce que le coup se joue à deux.", e.vivants.len()));
@@ -693,24 +702,47 @@ fn rue_a_deux(
     let gains = table_gains(c, e, j, eff);
     // (arbre, précision visée, itérations, mémoire souhaitée en Mo) : on prend le premier arbre
     // qui tient dans la mémoire souhaitée, le dernier sinon. Le temps de calcul suit la mémoire.
+    let eco = |r: Finesse, m: Finesse| {
+        let x = o.economie.unwrap_or(0);
+        let (cible, iters) = if o.passe >= 2 { (0.008, 250) } else { (0.02, 80) };
+        if rue == Rue::Flop {
+            [(Finesse::Rapide, cible, iters, x / 2), (Finesse::Minimale, cible, iters, x * 2 / 3), (Finesse::Eclair, cible, iters, x), (Finesse::Survol, cible, iters, 0)]
+        } else {
+            [(r, 0.005, 200, x / 2), (m, 0.01, 200, 0), (m, 0.01, 200, 0), (m, 0.01, 200, 0)]
+        }
+    };
+    let eco = eco(Finesse::Normale, Finesse::Rapide);
     let etapes: &[(Finesse, f32, u32, u64)] = match (rue, o.passe) {
+        _ if o.economie.is_some() => &eco,
         (Rue::Flop, 1) => &[(Finesse::Rapide, 0.02, 100, 500), (Finesse::Minimale, 0.02, 100, 700), (Finesse::Eclair, 0.02, 100, 1100), (Finesse::Survol, 0.02, 100, 0)],
         (Rue::Flop, _) => &[(Finesse::Normale, 0.004, 400, 4000), (Finesse::Rapide, 0.005, 400, 4000), (Finesse::Minimale, 0.008, 300, 5000), (Finesse::Eclair, 0.008, 300, 6000), (Finesse::Survol, 0.01, 300, 0)],
         (_, 1) => &[(Finesse::Normale, 0.005, 200, 2000), (Finesse::Rapide, 0.01, 200, 0)],
         _ => &[(Finesse::Normale, 0.0025, 600, 4000), (Finesse::Rapide, 0.005, 300, 0)],
     };
-    let budget = Duration::from_secs(if o.passe >= 2 { 600 } else { 60 });
+    let budget = Duration::from_secs(match (o.passe, o.economie) {
+        (2.., _) => 600,
+        (_, None) => 60,
+        _ => 120,
+    });
     // Stratégies imposées aux nœuds où un joueur a dévié de la théorie : (position dans la ligne, ...)
     let mut verrous: Vec<(usize, Vec<f32>)> = vec![];
     let max_verrous = if o.passe >= 2 { 3 } else if rue == Rue::Flop { 1 } else { 2 };
     let mut vues = 0; // décisions du héros déjà enregistrées sur cette rue
+    let mut echant: Option<[Vec<f32>; 2]> = None;
     'resolution: loop {
         let mut erreur = String::new();
         let mut resolu = None;
         for (n_etape, &(finesse, cible, iters, souhait)) in etapes.iter().enumerate() {
-            let d = Demande {
+            if echant.is_some() && n_etape + 1 < etapes.len() {
+                continue; // même arbre qu'avant le verrou
+            }
+            let gardees = echant.clone();
+            let mut d = Demande {
                 plateau,
-                ranges: [&e.ranges[j[0]], &e.ranges[j[1]]],
+                ranges: match &gardees {
+                    Some(r) => [&r[0], &r[1]],
+                    None => [&e.ranges[j[0]], &e.ranges[j[1]]],
+                },
                 pot: (e.pot * UNITE).round() as i32,
                 effectif,
                 gains: gains.clone(),
@@ -718,12 +750,22 @@ fn rue_a_deux(
                 finesse,
                 agresseur_oop: agresseur == Some(j[0]) || agresseur.is_none(),
             };
-            let (mut jeu, traduite) = construit(&d)?;
+            let (mut jeu, mut traduite) = construit(&d)?;
+            let nouvelles;
+            if let (Some(x), true, None, true) = (o.economie, rue == Rue::Flop, &echant, n_etape + 1 == etapes.len()) {
+                let part = (x << 20) as f64 / jeu.memory_usage().0 as f64;
+                if part < 1.0 {
+                    nouvelles = [0, 1].map(|q| echantillon(&e.ranges[j[q]], plateau, part.max(0.12), (j[q] == h).then_some(moi)));
+                    d.ranges = [&nouvelles[0], &nouvelles[1]];
+                    (jeu, traduite) = construit(&d)?;
+                    echant = Some(nouvelles.clone());
+                }
+            }
             let (brut, compresse) = jeu.memory_usage();
             if (brut > souhait << 20 || compresse > o.memoire_max) && n_etape + 1 < etapes.len() {
                 continue;
             }
-            let depart = std::time::Instant::now();
+            let depart = crate::horloge::Instant::now();
             let r = postflop::resout(&mut jeu, cible, iters, o.memoire_max, budget, o.stop, |jeu| {
                 for (k, s) in &verrous {
                     jeu.back_to_root();
@@ -813,12 +855,18 @@ fn rue_a_deux(
             }
             jeu.play(choix);
         }
+        if echant.is_some() {
+            e.flou = 0.03; // mesuré : l'EV bouge d'environ 0,1 bb d'un échantillon à l'autre
+        }
         for p in 0..2 {
             let mut r = vec![0.0f32; 1326];
             let max = jeu.weights(p).iter().cloned().fold(0.0, f32::max).max(1e-30);
             for (&(a, b), &w) in jeu.private_cards(p).iter().zip(jeu.weights(p)) {
                 let x = w / max;
                 r[index_combo(a, b)] = if x < 0.005 { 0.0 } else { x };
+            }
+            if let Some(g) = &echant {
+                r = complete(&e.ranges[j[p]], &g[p], &r, plateau);
             }
             e.ranges[j[p]] = r;
         }
@@ -867,7 +915,7 @@ fn vue_postflop(
         .collect();
     let meilleure = (0..na).max_by(|&a, &b| choix[a].ev.total_cmp(&choix[b].ev)).unwrap();
     let perte = (choix[meilleure].ev - choix[jouee].ev).max(0.0);
-    let verdict = juge(perte, choix[jouee].freq, pot as f32, precision);
+    let verdict = juge(perte, choix[jouee].freq, pot as f32, precision + e.flou);
     let perte = if verdict == Verdict::Parfait { 0.0 } else { perte };
     // Grilles agrégées par classe
     let mut par_classe = vec![vec![0.0f32; 169]; na];

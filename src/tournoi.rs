@@ -17,6 +17,7 @@ pub struct Corrections {
     pub inscrits: Option<usize>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Tournoi {
     pub id: String,
     pub nom: String,

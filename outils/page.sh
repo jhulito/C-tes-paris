@@ -11,5 +11,6 @@ if command -v wasm-opt >/dev/null; then
 else
   cp "$W" dist/page/moteur.wasm
 fi
+node --check web/page/question.js
 cp web/app.js web/style.css web/page/* dist/page/
 ls -l dist/page

@@ -167,13 +167,21 @@ function lireGains(t) {
 }
 
 // ---------- main ----------
-PAGES.main = async (id, moi) => {
-  const d = await api('main/' + encodeURIComponent(id)), m = d.main, a = d.analyse, bb = m.bb;
-  if (d.termine && !d.echec && (!a || d.en_cours)) bientot(moi, 'main', id, 3000);
-  const pos = d.positions, i = a?.infos;
+/** Les actions d'une main, rue par rue. */
+function deroule(m, pos) {
+  const bb = m.bb;
   const nomRue = { preflop: 'Préflop', flop: 'Flop', turn: 'Turn', river: 'River' };
   const nb = { flop: [0, 3], turn: [3, 4], river: [4, 5] };
   const verbe = (g) => ({ fold: 'fold', check: 'check', call: `call ${fmt(g.total / bb)}`, mise: `mise ${fmt(g.total / bb)}`, relance: `relance à ${fmt(g.total / bb)}` })[g.coup] + (g.tapis ? ' (tapis)' : '');
+  return Object.keys(nomRue).map((r) => {
+    const g = m.gestes.filter((x) => x.rue === r);
+    return (g.length > 0 || nb[r] && m.plateau.length >= nb[r][1]) && h('div', {}, h('b', {}, nomRue[r]), nb[r] && [cartes(m.plateau.slice(...nb[r])), ' '], g.map((x, n) => [n > 0 && ', ', h('span' + (x.joueur === m.heros ? '.moi' : ''), {}, `${pos[x.joueur]} ${verbe(x)}`)]));
+  });
+}
+PAGES.main = async (id, moi) => {
+  const d = await api('main/' + encodeURIComponent(id)), m = d.main, a = d.analyse, bb = m.bb;
+  if (d.termine && !d.echec && (!a || !a.passe || d.en_cours)) bientot(moi, 'main', id, 3000);
+  const pos = d.positions, i = a?.infos;
   const lien = (x, t) => x ? h('a', { href: '#/main/' + encodeURIComponent(x) }, t) : h('span');
   return [
     h('div.nav2', {}, lien(d.precedente, '← Main précédente'), h('a', { href: '#/tournoi/' + encodeURIComponent(d.tournoi.id) }, 'Toutes les mains'), lien(d.suivante, 'Main suivante →')),
@@ -182,16 +190,13 @@ PAGES.main = async (id, moi) => {
     i && contexte(i, d, m),
     h('div.sieges', {}, m.joueurs.map((j, k) => h('div.siege' + (k === m.heros ? '.heros' : ''), { title: j.nom }, h('b', {}, pos[k]), ` ${fmt(j.tapis / bb, 0)} bb`,
       j.prime != null && h('div.doux', {}, `prime ${fmt(j.prime, 2)} €`, i?.primes_bb[k] > 0.05 ? ` ≈ ${fmt(i.primes_bb[k])} bb` : ''), j.cartes && k !== m.heros && h('div', {}, cartes(j.cartes))))),
-    h('div.histo', {}, Object.keys(nomRue).map((r) => {
-      const g = m.gestes.filter((x) => x.rue === r);
-      return g.length > 0 && h('div', {}, h('b', {}, nomRue[r]), nb[r] && [cartes(m.plateau.slice(...nb[r])), ' '], g.map((x, n) => [n > 0 && ', ', h('span' + (x.joueur === m.heros ? '.moi' : ''), {}, `${pos[x.joueur]} ${verbe(x)}`)]));
-    }), h('div', {}, h('b', {}, 'Résultat'), ` ${signe(d.resultat)} bb`)),
+    h('div.histo', {}, deroule(m, pos), h('div', {}, h('b', {}, 'Résultat'), ` ${signe(d.resultat)} bb`)),
     !d.termine && h('div.alerte', {}, 'Tournoi en cours : analyse bloquée jusqu’à la fin.'),
     a?.alertes.map((x) => h('div.alerte', {}, x)),
     d.echec && h('div.alerte', {}, 'Main non analysée : ' + d.echec),
     d.termine && !a && !d.echec && h('p', {}, d.en_cours ? 'Calcul en cours, quelques secondes à une minute…' : ['Pas encore analysée. ', h('button.fort', { onclick: () => relance(id) }, 'Analyser maintenant')]),
     a && (a.decisions.length ? a.decisions.map((x) => decision(x)) : h('p.doux', {}, 'Tu n’as eu aucune décision à prendre dans cette main.')),
-    a && a.decisions.length > 0 && (d.en_cours ? h('p.doux', {}, 'Calcul approfondi en cours…') : a.passe < 2 && a.decisions.some((x) => x.rue !== 'preflop') && h('p', {}, h('button', { onclick: () => relance(id) }, 'Recalculer en plus précis'), h('span.petit.doux', {}, ' plus de tailles de mise, quelques minutes')))];
+    a && a.decisions.length > 0 && (d.en_cours ? h('p.doux', {}, a.passe ? 'Calcul approfondi en cours…' : 'Réponse rapide. Calcul complet en cours…') : !a.passe ? h('p.doux', {}, 'Réponse rapide, en attente du calcul complet.') : a.passe < 2 && a.decisions.some((x) => x.rue !== 'preflop') && h('p', {}, h('button', { onclick: () => relance(id) }, 'Recalculer en plus précis'), h('span.petit.doux', {}, ' plus de tailles de mise, quelques minutes')))];
 };
 async function relance(id) { await api('analyser', { main: id }); dire('Main placée en tête de file'); setTimeout(route, 600); }
 

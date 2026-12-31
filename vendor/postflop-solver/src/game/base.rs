@@ -124,6 +124,63 @@ impl PostFlopGame {
         self.payoff_table = Some(table);
     }
 
+    /// [labo-poker] Same as [`with_config`], but stops at the end of the flop betting. A
+    /// [`LeafEvaluator`] must be given with `set_leaves` before solving.
+    ///
+    /// [`with_config`]: #method.with_config
+    pub fn with_config_flop_only(card_config: CardConfig, action_tree: ActionTree) -> Result<Self, String> {
+        let mut game = Self::new();
+        game.limited = true;
+        game.update_config(card_config, action_tree)?;
+        Ok(game)
+    }
+
+    /// [labo-poker] See [`LeafEvaluator`].
+    pub fn set_leaves(&mut self, leaves: std::sync::Arc<dyn LeafEvaluator>) {
+        self.leaves = Some(leaves);
+    }
+
+    /// [labo-poker] For every turn card, twice the number of rivers won (ties count one) by each
+    /// OOP hand against each IP hand, row by row. Conflicting cards count zero.
+    pub fn runout_wins(&self, mut each_turn: impl FnMut(Card, &[u16])) {
+        let (n0, n1) = (self.num_private_hands(0), self.num_private_hands(1));
+        let masks: Vec<u64> = self.private_cards[0].iter().map(|&(a, b)| 1 << a | 1 << b).collect();
+        let mut acc = vec![0u16; n0 * n1];
+        let (mut s0, mut s1) = (vec![0u16; n0], vec![0u16; n1]);
+        for turn in 0..52u8 {
+            if self.card_config.flop.contains(&turn) {
+                continue;
+            }
+            acc.fill(0);
+            for river in 0..52u8 {
+                if river == turn || self.card_config.flop.contains(&river) {
+                    continue;
+                }
+                let strength = &self.hand_strength[card_pair_to_index(turn, river)];
+                s0.fill(0);
+                s1.fill(u16::MAX);
+                for (s, items) in [(&mut s0, &strength[0]), (&mut s1, &strength[1])] {
+                    if items.len() > 2 {
+                        for item in &items[1..items.len() - 1] {
+                            s[item.index as usize] = item.strength;
+                        }
+                    }
+                }
+                let dead = 1u64 << turn | 1 << river;
+                for i in 0..n0 {
+                    let x = s0[i];
+                    if x == 0 || masks[i] & dead != 0 {
+                        continue;
+                    }
+                    for (a, &y) in acc[i * n1..(i + 1) * n1].iter_mut().zip(&s1) {
+                        *a += (x > y) as u16 + (x >= y) as u16;
+                    }
+                }
+            }
+            each_turn(turn, &acc);
+        }
+    }
+
     /// Creates a new empty [`PostFlopGame`].
     ///
     /// Use of this method is strongly discouraged because an instance created by this method is
@@ -594,6 +651,10 @@ impl PostFlopGame {
     /// Counts the number of nodes in the game tree.
     #[inline]
     fn count_num_nodes(&self) -> [u64; 3] {
+        if self.limited {
+            return [count_num_action_nodes(&self.action_root.lock())[0], 0, 0];
+        }
+
         let (turn_coef, river_coef) = match (self.card_config.turn, self.card_config.river) {
             (NOT_DEALT, _) => {
                 let mut river_coef = 0;
@@ -691,6 +752,10 @@ impl PostFlopGame {
         let mut node = self.node_arena[node_index].lock();
         node.player = action_node.player;
         node.amount = action_node.amount;
+
+        if self.limited && node.is_chance() {
+            node.player |= PLAYER_TERMINAL_FLAG;
+        }
 
         if node.is_terminal() {
             return;

@@ -104,13 +104,23 @@ pub struct Analyse {
 }
 
 pub struct Options<'a> {
-    /// 1 = première passe, 2 = approfondie
+    /// 0 = réponse immédiate, 1 = première passe, 2 = approfondie
     pub passe: u8,
     pub memoire_max: u64,
     /// Appareil modeste (téléphone) : mémoire visée pour un arbre, en Mo. Au flop, on ne garde
     /// qu'une partie des combos s'il le faut pour y tenir.
     pub economie: Option<u64>,
     pub stop: &'a (dyn Fn() -> bool + Sync),
+    /// Passe 0 (réponse immédiate) : le flop est résolu avec ce qui a été appris
+    pub instinct: Option<&'a crate::instinct::Poids>,
+    /// Reçoit la leçon de chaque flop résolu en entier
+    pub apprend: Option<&'a (dyn Fn(Vec<crate::instinct::Exemple>) + Sync)>,
+}
+
+impl Options<'_> {
+    pub fn new(passe: u8, memoire_max: u64) -> Self {
+        Options { passe, memoire_max, economie: None, stop: &|| false, instinct: None, apprend: None }
+    }
 }
 
 pub fn positions(n: usize) -> &'static [&'static str] {
@@ -233,11 +243,15 @@ pub fn analyse(t: &Tournoi, m: &Main, cadre: &Cadre, corr: &Corrections, o: &Opt
         pousse_ou_passe: false,
     };
     let c = Contexte { m, modele: modele.clone(), cfg: cfg.clone(), primes: primes.clone(), noms: positions(n) };
-    let iterations = if o.passe >= 2 { 800 } else { 300 };
+    let iterations = match o.passe {
+        0 => 150,
+        1 => 300,
+        _ => 800,
+    };
     let lance = |cfg: Config, modele: Arc<Modele>| {
         let mut s = Solver::new(cfg, modele);
         // arbres géants (pots limpés à plusieurs) : moins d'itérations, sans descendre sous 80
-        let it = iterations.min((iterations * 6000 / s.nb_noeuds().max(1)).max(80));
+        let it = iterations.min(if o.passe == 0 { (120_000 / s.nb_noeuds().max(1)).max(30) } else { (iterations * 6000 / s.nb_noeuds().max(1)).max(80) });
         let t = crate::horloge::Instant::now();
         let d = s.resout_ligne(it, (!postflop).then_some(h));
         if std::env::var_os("LABO_POKER_CHRONO").is_some() {
@@ -250,7 +264,7 @@ pub fn analyse(t: &Tournoi, m: &Main, cadre: &Cadre, corr: &Corrections, o: &Opt
         return Err("interrompu".into());
     }
     let special = modele.est_icm() || primes.iter().any(|&p| p > 0.0);
-    let dec_jetons = special.then(|| {
+    let dec_jetons = (special && o.passe > 0).then(|| {
         lance(Config { primes: vec![0.0; n], cout_futur: vec![0.0; n], ..cfg.clone() }, Arc::new(Modele::jetons(1.0, 0.5))).1
     });
 
@@ -712,23 +726,31 @@ fn rue_a_deux(
         }
     };
     let eco = eco(Finesse::Normale, Finesse::Rapide);
+    let instinct = o.instinct.filter(|_| o.passe == 0 && rue == Rue::Flop);
     let etapes: &[(Finesse, f32, u32, u64)] = match (rue, o.passe) {
+        (Rue::Flop, 0) if instinct.is_some() => &[(Finesse::Normale, 0.004, 200, 0)],
+        (Rue::Turn | Rue::River, 0) => &[(Finesse::Rapide, 0.015, 60, 0)],
+        (Rue::Flop, 9) => &[(Finesse::Eclair, 0.015, 80, 350), (Finesse::Survol, 0.015, 80, 0)],
         _ if o.economie.is_some() => &eco,
         (Rue::Flop, 1) => &[(Finesse::Rapide, 0.02, 100, 500), (Finesse::Minimale, 0.02, 100, 700), (Finesse::Eclair, 0.02, 100, 1100), (Finesse::Survol, 0.02, 100, 0)],
         (Rue::Flop, _) => &[(Finesse::Normale, 0.004, 400, 4000), (Finesse::Rapide, 0.005, 400, 4000), (Finesse::Minimale, 0.008, 300, 5000), (Finesse::Eclair, 0.008, 300, 6000), (Finesse::Survol, 0.01, 300, 0)],
         (_, 1) => &[(Finesse::Normale, 0.005, 200, 2000), (Finesse::Rapide, 0.01, 200, 0)],
         _ => &[(Finesse::Normale, 0.0025, 600, 4000), (Finesse::Rapide, 0.005, 300, 0)],
     };
-    let budget = Duration::from_secs(match (o.passe, o.economie) {
-        (2.., _) => 600,
-        (_, None) => 60,
-        _ => 120,
+    let budget = Duration::from_millis(match (o.passe, o.economie) {
+        (0, _) => 1500,
+        (2.., _) => 600_000,
+        (_, None) => 60_000,
+        _ => 120_000,
     });
     // Stratégies imposées aux nœuds où un joueur a dévié de la théorie : (position dans la ligne, ...)
     let mut verrous: Vec<(usize, Vec<f32>)> = vec![];
     let max_verrous = if o.passe >= 2 { 3 } else if rue == Rue::Flop { 1 } else { 2 };
     let mut vues = 0; // décisions du héros déjà enregistrées sur cette rue
     let mut echant: Option<[Vec<f32>; 2]> = None;
+    if instinct.is_some() {
+        e.flou = 0.03; // l'estimation de la suite vaut à peu près celle d'un échantillon
+    }
     'resolution: loop {
         let mut erreur = String::new();
         let mut resolu = None;
@@ -738,7 +760,7 @@ fn rue_a_deux(
             }
             let gardees = echant.clone();
             let monte = |r: [&Vec<f32>; 2]| {
-                construit(&Demande {
+                let d = Demande {
                     plateau,
                     ranges: [r[0], r[1]],
                     pot: (e.pot * UNITE).round() as i32,
@@ -747,7 +769,8 @@ fn rue_a_deux(
                     ligne: &ligne,
                     finesse,
                     agresseur_oop: agresseur == Some(j[0]) || agresseur.is_none(),
-                })
+                };
+                construit_avec(&d, instinct)
             };
             let (mut jeu, mut traduite) = match &gardees {
                 Some(r) => monte([&r[0], &r[1]])?,
@@ -793,6 +816,9 @@ fn rue_a_deux(
             }
             match r {
                 Ok(p) => {
+                    if let (Some(f), Rue::Flop, None, true) = (o.apprend, rue, instinct, verrous.is_empty()) {
+                        f(crate::instinct::releve(&mut jeu, &gains));
+                    }
                     resolu = Some((jeu, traduite, p));
                     break;
                 }
@@ -820,6 +846,9 @@ fn rue_a_deux(
                 if nb_heros > vues {
                     vues += 1;
                     sortie.push(vue_postflop(c, e, rue, plateau, &jeu, p, choix, &enjeu, precision, geste, g, j[1 - p], moi));
+                    if instinct.is_some() {
+                        sortie.last_mut().unwrap().precision = None;
+                    }
                 }
             }
             // Action presque absente de la théorie : la suite de l'arbre serait mal définie.

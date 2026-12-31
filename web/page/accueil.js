@@ -68,7 +68,7 @@ function bandeau(discret) {
     e.hidden = !!discret && !s.avance;
     const [tout, auto] = s.reste || [0, 0], reste = tout && !auto && !n && !s.pause && !s.exemple;
     e.replaceChildren(
-      h('span', {}, s.exemple ? 'Tournoi d’exemple, joueurs fictifs.' : s.avance ? `${s.avance.quoi} : ${fmt(s.avance.fait, 0)} sur ${fmt(s.avance.total, 0)}.` : s.pause ? 'Calculs en pause.' : n ? `Calcul en cours${auto ? ` : encore ${fmt(auto, 0)} main${auto > 1 ? 's' : ''} sur ${fmt(s.mains, 0)}` : ''}. Garde la page ouverte.`
+      h('span', {}, s.exemple ? 'Tournoi d’exemple, joueurs fictifs.' : s.avance ? `${s.avance.quoi} : ${fmt(s.avance.fait, 0)} sur ${fmt(s.avance.total, 0)}.` : s.pause ? 'Calculs en pause.' : n && s.muettes ? `Premières réponses : encore ${fmt(s.muettes, 0)} main${s.muettes > 1 ? 's' : ''}. Le calcul complet suit.` : n ? `Calcul en cours${auto ? ` : encore ${fmt(auto, 0)} main${auto > 1 ? 's' : ''} sur ${fmt(s.mains, 0)}` : ''}. Garde la page ouverte.`
         : reste ? `Tes tournois récents sont faits. ${fmt(tout, 0)} main${tout > 1 ? 's' : ''} plus ancienne${tout > 1 ? 's' : ''} pas encore analysée${tout > 1 ? 's' : ''}.` : 'Tout est analysé.',
         { pleine: ' Espace en ligne plein : tes données restent sur cet appareil.', erreur: ' Synchro interrompue : tes données restent sur cet appareil.', absente: ' Pas de synchro ici : tes données restent sur cet appareil.' }[s.synchro] || ''),
       ...(s.exemple ? [] : reste ? [h('button', { onclick: () => moteur.toutAnalyser() }, 'Tout analyser')] : [h('button', { onclick: () => moteur.pause(!s.pause) }, s.pause ? 'Reprendre' : 'Pause')]));
@@ -97,11 +97,13 @@ PAGES.reglages = async () => {
   return [h('h1', {}, 'Réglages'),
     h('div.champs', {}, h('label', {}, 'Tournois à analyser d’office sur cet appareil', jours), h('label', {}, 'Joueurs payés par défaut (%)', part), h('label', {}, 'Gain minimal (× part prix du buy-in)', mini)),
     h('p', {}, h('button.fort', { onclick: envoi }, 'Enregistrer')),
+    moteur.etat.niveau && [h('h2', {}, 'Ce que le solver a appris'), h('p', {}, `${fmt(moteur.etat.niveau.flops, 0)} flops étudiés, dont ${fmt(moteur.etat.niveau.tiens, 0)} sur tes appareils. Chaque flop résolu en entier corrige ses réponses rapides.`,
+      moteur.etat.niveau.ecart != null && ` Sur les derniers, il s’était trompé en moyenne de ${fmt(100 * moteur.etat.niveau.ecart, 0)} % du pot en estimant la suite d’une main.`)],
     h('h2', {}, 'Tes données'), h('p', {}, 'Tes historiques et tes analyses sont gardés sur cet appareil et dans l’espace privé de cette page, lié à ton compte Claude. C’est ce qui relie ton Mac et ton téléphone.'),
     h('div.actions', {}, h('button', { onclick: () => { sur.hidden = false; } }, 'Effacer mes données'), sur),
-    h('h2', {}, 'Règles d’utilisation'), h('p', {}, 'Le règlement de Winamax interdit les solvers pendant le jeu, y compris sur un autre appareil. Cette page ne voit pas si Winamax est ouvert : ferme-la avant de jouer.')];
+    h('h2', {}, 'Règles d’utilisation'), h('p', {}, 'Le règlement de Winamax interdit les solvers pendant le jeu, y compris sur un autre appareil. Quand l’app de ton ordinateur est ouverte, elle ferme aussi cette page pendant que Winamax tourne. Sinon la page ne voit rien : ferme-la avant de jouer.')];
 };
 // Dans l'app sur ordinateur, rien ne s'affiche tant que Winamax est ouvert
 for (const [k, f] of Object.entries(PAGES)) {
-  PAGES[k] = async (...a) => moteur.etat.verrou ? [h('h1', {}, 'Winamax est ouvert'), h('p', {}, 'Labo Poker se met en pause pendant que tu joues : leur règlement interdit les solvers. Il reprendra tout seul quand tu auras quitté Winamax, et lira tes nouveaux tournois.')] : f(...a);
+  PAGES[k] = async (...a) => moteur.etat.verrou ? [h('h1', {}, 'Winamax est ouvert'), h('p', {}, moteur.etat.app?.relie ? 'Labo Poker se met en pause pendant que tu joues : leur règlement interdit les solvers. Il reprendra tout seul quand tu auras quitté Winamax, et lira tes nouveaux tournois.' : 'Ton ordinateur signale que Winamax est lancé. Leur règlement interdit les solvers pendant le jeu, y compris sur le téléphone. Labo Poker se rouvre ici dans les dix minutes après la fermeture de Winamax.')] : f(...a);
 }

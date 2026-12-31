@@ -57,7 +57,7 @@ Tes données restent sur ton PC, dans `%APPDATA%\LaboPoker` (ou `~/.labo-poker`)
 
 ## Licence
 
-AGPL-3.0, comme `postflop-solver` (Wataru Inariba), copié dans `vendor/` avec des modifications : table de gains par combinaison de tapis, EV absolues, correctifs de compilation. Les exemples de `tests/donnees` dérivent de [fpdb-3](https://github.com/jejellyroll-fr/fpdb-3), pseudos changés.
+AGPL-3.0, comme `postflop-solver` (Wataru Inariba), copié dans `vendor/` avec des modifications : table de gains par combinaison de tapis, arrêt de l'arbre à la fin du flop avec valeurs estimées, EV absolues, correctifs de compilation. Les exemples de `tests/donnees` dérivent de [fpdb-3](https://github.com/jejellyroll-fr/fpdb-3), pseudos changés.
 
 ## Version téléphone
 
@@ -69,4 +69,10 @@ Différences avec la version ordinateur :
 
 - au flop, seule une partie des combos est résolue pour tenir en mémoire : les écarts d'environ 0,1 bb ne sont pas significatifs, et les verdicts en tiennent compte ;
 - la page doit rester ouverte pendant les calculs ;
-- pas de labo libre : une page web ne peut pas savoir si Winamax est ouvert.
+- pas de labo, mais un écran « Question » : on décrit une situation à voix haute ou au clavier, la solution s'affiche et peut être lue. La phrase est comprise sur l'appareil (`web/page/oreille.js`, testé par `node tests/oreille.js`) ; si elle est confuse, elle seule est envoyée à Claude quand l'hébergeur le propose. Pour des mains déjà jouées, jamais pendant une partie : l'app sur ordinateur signale que Winamax est ouvert, et la page se ferme alors aussi sur le téléphone. Si l'app n'est pas ouverte, rien ne peut le détecter.
+
+### Réponses rapides et apprentissage
+
+Résoudre un flop en entier demande une minute ou plus. Chaque main reçoit donc d'abord une réponse rapide : les enchères du flop sont résolues, et la suite (turn, river) est estimée par un modèle appris (`src/instinct.rs`). Le calcul complet passe ensuite et la remplace. Chaque flop résolu en entier donne une leçon qui s'ajoute au modèle, sur l'appareil puis entre les appareils.
+
+Mesuré sur 26 flops réels, contre un calcul complet allégé : avec 23 flops appris, la réponse rapide perdait 0,64 % du pot en moyenne ; avec 58, 0,41 %. Le modèle livré (`data/instinct.bin`) n'a vu que des flops tirés au hasard : `atelier ecole <graine> <nombre> <relevé.csv>`, puis `atelier apprend data/instinct.bin <relevés…>`.

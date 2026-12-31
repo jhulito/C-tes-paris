@@ -39,6 +39,18 @@ impl PostFlopGame {
             }
         };
 
+        // [labo-poker] end of the flop betting: learned values
+        if node.player & PLAYER_CHANCE_FLAG != 0 {
+            let leaves = self.leaves.as_ref().expect("no leaf evaluator");
+            let (mut mass, mut share) = (vec![0.0f32; result.len()], vec![0.0f32; result.len()]);
+            let last = (node.player & PLAYER_MASK) as usize;
+            leaves.shares(self.node_index(node), node.amount, last, player, cfreach, &mut mass, &mut share);
+            for ((r, m), s) in result.iter_mut().zip(mass).zip(share) {
+                r.write(m * (amount_lose + (amount_win - amount_lose) * s as f64) as f32);
+            }
+            return;
+        }
+
         let player_cards = &self.private_cards[player];
         let opponent_cards = &self.private_cards[player ^ 1];
 

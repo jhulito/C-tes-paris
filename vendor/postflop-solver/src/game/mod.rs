@@ -57,9 +57,23 @@ impl PayoffTable {
     }
 }
 
+/// [labo-poker] Estimates what each hand is worth once the flop betting is over, so that the turn and
+/// the river need not be expanded.
+pub trait LeafEvaluator: Send + Sync {
+    /// Writes, for each hand of `player`, the compatible opponent reach and the expected share of
+    /// the pot. `leaf` identifies the node, `amount` is what each player has invested since the
+    /// root, `last` is the player who acted last (checked back or called).
+    #[allow(clippy::too_many_arguments)]
+    fn shares(&self, leaf: usize, amount: i32, last: usize, player: usize, cfreach: &[f32], mass: &mut [f32], share: &mut [f32]);
+}
+
 /// A struct representing a postflop game.
 #[derive(Default)]
 pub struct PostFlopGame {
+    // [labo-poker] when set, chance nodes after the flop betting are leaves
+    pub(crate) leaves: Option<std::sync::Arc<dyn LeafEvaluator>>,
+    limited: bool,
+
     // [labo-poker] optional non-chip payoffs
     payoff_table: Option<PayoffTable>,
 

@@ -4,6 +4,8 @@ pub mod icm;
 pub mod preflop;
 pub mod realisation;
 pub mod postflop;
+pub mod question;
+pub mod instinct;
 pub mod winamax;
 pub mod tournoi;
 pub mod analyse;

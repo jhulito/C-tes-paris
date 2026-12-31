@@ -3,17 +3,25 @@
 //! Échanges avec le JavaScript : du JSON en UTF-8, écrit dans un tampon obtenu par `reserve`.
 //! La page tient une instance pour les données et d'autres, jetables, pour les calculs.
 
-use crate::analyse::{analyse, Analyse, Options};
+use crate::analyse::{analyse, positions, Analyse, Options};
+use crate::instinct::{self, Poids, Savoir};
+use crate::question::{construit, Question};
 use crate::icm::StructureGains;
 use crate::magasin::*;
 use crate::references;
-use crate::tournoi::Corrections;
+use crate::tournoi::{Corrections, Tournoi};
+use crate::winamax::Main;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 
 thread_local! {
-    static M: RefCell<Magasin> = RefCell::new(Magasin::memoire());
+    static M: RefCell<Magasin> = RefCell::new({
+        let mut m = Magasin::memoire();
+        m.rapide = true;
+        m
+    });
+    static INSTINCT: RefCell<Poids> = RefCell::new(instinct::base().poids());
     static SORTIE: RefCell<Vec<u8>> = const { RefCell::new(vec![]) };
 }
 
@@ -107,7 +115,7 @@ fn traite(chemin: &str, corps: Value) -> Result<Value, String> {
                     let t = m.tournoi_de(&id).unwrap();
                     let x = t.mains.iter().find(|x| x.id == id).unwrap();
                     json!({"id": id, "passe": passe, "tournoi": *t, "corrections": m.corrections(&t.id), "structure": m.reglages.structure,
-                           "generation": m.generation, "lourde": x.lourde()})
+                           "generation": m.generation, "lourde": passe > 0 && x.lourde()})
                 }))
             }
             "echec" => {
@@ -177,7 +185,7 @@ fn traite(chemin: &str, corps: Value) -> Result<Value, String> {
             // ---- vues
             "etat" => Ok(json!({
                 "en_cours": m.en_cours, "tournois": m.tournois.len(),
-                "mains": m.tournois.values().map(|t| t.mains.len()).sum::<usize>(), "analysees": m.analyses.len(), "reste": m.reste(),
+                "mains": m.tournois.values().map(|t| t.mains.len()).sum::<usize>(), "analysees": m.analyses.len(), "reste": m.reste(), "muettes": m.muettes(),
             })),
             "tournois" => Ok(m.vue_tournois()),
             "tournoi" => m.vue_tournoi(id).ok_or_else(absent),
@@ -201,11 +209,73 @@ fn traite(chemin: &str, corps: Value) -> Result<Value, String> {
                     return Err("tournoi en cours".into());
                 }
                 let x = d.tournoi.mains.iter().find(|x| x.id == d.id).ok_or_else(absent)?;
-                let o = Options { passe: d.passe, memoire_max: (d.memoire * 3 / 2) << 20, economie: Some(d.memoire), stop: &|| false };
-                let a = analyse(&d.tournoi, x, &d.tournoi.cadre(&d.corrections, d.structure), &d.corrections, &o)?;
-                serde_json::to_value(a).map_err(|e| e.to_string())
+                let (a, lecon) = resout(&d.tournoi, x, &d.corrections, d.structure, d.passe, d.memoire)?;
+                Ok(json!({"analyse": a, "lecon": lecon}))
+            }
+            // Réunit ce qui a été appris ici et ailleurs ; sert ensuite aux réponses immédiates
+            "savoir" => {
+                let v: Vec<String> = lit(corps)?;
+                let mut s = instinct::base();
+                let depart = s.flops;
+                for x in v.iter().filter_map(|x| Savoir::lit(&octets(x)?)) {
+                    s.ajoute(&x);
+                }
+                INSTINCT.with(|i| *i.borrow_mut() = s.poids());
+                Ok(json!({"flops": s.flops, "tiens": s.flops - depart}))
+            }
+            // Additionne des leçons
+            "retient" => {
+                let v: Vec<String> = lit(corps)?;
+                let mut s = Savoir::default();
+                for x in v.iter().filter_map(|x| Savoir::lit(&octets(x)?)) {
+                    s.ajoute(&x);
+                }
+                Ok(json!({"savoir": hexa(&s.octets()), "flops": s.flops, "erreur": s.erreurs / s.flops.max(1.0)}))
+            }
+            "situation" => {
+                let q: Question = lit(corps)?;
+                let s = construit(&q)?;
+                Ok(json!({"main": s.main, "positions": positions(s.main.joueurs.len()), "suppose": s.suppose, "cle": s.cle(), "restants": s.corrections.restants.values().next()}))
+            }
+            "question" => {
+                #[derive(Deserialize)]
+                struct D {
+                    question: Question,
+                    passe: u8,
+                    memoire: u64,
+                    structure: StructureGains,
+                }
+                let d: D = lit(corps)?;
+                let s = construit(&d.question)?;
+                let (mut a, lecon) = resout(&s.tournoi, &s.main, &s.corrections, d.structure, d.passe, d.memoire)?;
+                let mut x = a.decisions.pop().filter(|x| x.geste + 1 == s.main.gestes.len()).ok_or("pas de solution pour cette situation")?;
+                // le dernier geste n'est là que pour poser la question : rien à juger
+                x.textes.retain(|t| !t.contains(" coûte "));
+                Ok(json!({"decision": x, "infos": a.infos, "alertes": a.alertes, "passe": a.passe, "ms": a.duree_ms, "lecon": lecon}))
             }
             _ => Err(absent()),
         }
     })
+}
+
+fn hexa(o: &[u8]) -> String {
+    o.iter().map(|x| format!("{x:02x}")).collect()
+}
+fn octets(s: &str) -> Option<Vec<u8>> {
+    s.as_bytes().chunks_exact(2).map(|c| u8::from_str_radix(std::str::from_utf8(c).ok()?, 16).ok()).collect()
+}
+
+/// Analyse une main ; rend aussi ce que ses flops résolus en entier ont appris.
+fn resout(t: &Tournoi, m: &Main, c: &Corrections, structure: StructureGains, passe: u8, memoire: u64) -> Result<(Analyse, Option<String>), String> {
+    let instinct = INSTINCT.with(|i| i.borrow().clone());
+    let appris: std::sync::Mutex<Option<Savoir>> = Default::default();
+    let apprend = |v: Vec<instinct::Exemple>| {
+        if !v.is_empty() {
+            *appris.lock().unwrap() = Some(Savoir::lecon(&v, &instinct));
+        }
+    };
+    let o = Options { memoire_max: (memoire * 3 / 2) << 20, economie: Some(memoire), instinct: Some(&instinct), apprend: Some(&apprend), ..Options::new(passe, 0) };
+    let a = analyse(t, m, &t.cadre(c, structure), c, &o)?;
+    let l = appris.lock().unwrap().take().map(|s| hexa(&s.octets()));
+    Ok((a, l))
 }

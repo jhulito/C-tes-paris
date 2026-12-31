@@ -1,6 +1,7 @@
 //! Résolution postflop à deux joueurs, par-dessus `postflop-solver` (DCFR), avec gains ICM/primes.
 
 use crate::cartes::*;
+use crate::instinct::{Feuilles, Poids};
 use postflop_solver::*;
 use crate::horloge::Instant;
 use std::time::Duration;
@@ -138,6 +139,11 @@ fn tailles(d: &Demande) -> [[BetSizeOptions; 2]; 3] {
 /// Construit l'arbre, en y insérant la ligne réellement jouée.
 /// Renvoie le jeu et la ligne traduite dans les actions de l'arbre.
 pub fn construit(d: &Demande) -> Result<(PostFlopGame, Vec<Action>), String> {
+    construit_avec(d, None)
+}
+
+/// Avec `instinct`, l'arbre s'arrête à la fin des enchères du flop : la suite est estimée.
+pub fn construit_avec(d: &Demande, instinct: Option<&Poids>) -> Result<(PostFlopGame, Vec<Action>), String> {
     let etat = [BoardState::Flop, BoardState::Turn, BoardState::River][d.plateau.len() - 3];
     let [flop, turn, river] = tailles(d);
     let cfg = TreeConfig {
@@ -165,7 +171,11 @@ pub fn construit(d: &Demande) -> Result<(PostFlopGame, Vec<Action>), String> {
         turn: b[3],
         river: b[4],
     };
-    let mut jeu = PostFlopGame::with_config(cartes, arbre)?;
+    let mut jeu = if instinct.is_some() { PostFlopGame::with_config_flop_only(cartes, arbre)? } else { PostFlopGame::with_config(cartes, arbre)? };
+    if let Some(p) = instinct {
+        let f = Feuilles::new(&jeu, p.clone());
+        jeu.set_leaves(std::sync::Arc::new(f));
+    }
     if let Some(g) = &d.gains {
         jeu.set_payoff_table(g.clone());
     }

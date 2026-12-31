@@ -30,6 +30,12 @@
     await f.demande({ octets });
     return f;
   }
+  /** Un fil prêt à résoudre, avec tout ce qui a été appris jusqu'ici. */
+  async function filInstruit() {
+    const f = libres.pop() || await fil();
+    if (f.savoir !== savoir.version) { f.savoir = savoir.version; await f.demande({ chemin: 'savoir', corps: savoirs() }); }
+    return f;
+  }
   let donnees = null, pret;
   const partant = new Promise((r) => { pret = r; });
   const dem = (chemin, corps) => donnees.demande({ chemin, corps: corps === undefined ? null : corps });
@@ -101,6 +107,90 @@
       if (v.length === c.length) await f(c, v);
     }
   }
+  // ---------- ce que le moteur apprend ----------
+  // Chaque flop résolu en entier donne une leçon. Elles s'additionnent, par appareil, puis se réunissent.
+  const savoir = { version: 0, moi: null, autres: new Map(), lecons: [], erreurs: [] };
+  const savoirs = () => [savoir.moi?.z, ...[...savoir.autres.values()].map((x) => x.z)].filter(Boolean);
+  let delaiSavoir = null;
+  function apprend(lecon) {
+    if (!lecon || etat.exemple) return;
+    savoir.lecons.push(lecon);
+    if (!delaiSavoir) delaiSavoir = setTimeout(() => retient().catch(() => {}), 3000);
+  }
+  async function retient() {
+    delaiSavoir = null;
+    const l = savoir.lecons.splice(0);
+    if (!l.length) return;
+    const neuf = await dem('retient', l), r = await dem('retient', [savoir.moi?.z, ...l].filter(Boolean));
+    savoir.moi = { z: r.savoir, n: r.flops, e: [...(savoir.moi?.e || []), Math.round(1000 * neuf.erreur) / 1000].slice(-40) };
+    range('divers', 'savoir', savoir.moi);
+    await instruit();
+    if (!delaiEnvoi) delaiEnvoi = setTimeout(() => { delaiEnvoi = null; envoieSavoir(); }, 60000);
+  }
+  let delaiEnvoi = null;
+  const envoieSavoir = () => nuage && savoir.moi && enFile(() => essaie(() => nuage.divers.doc('savoir-' + appareil).set({ ...savoir.moi })));
+  async function instruit() {
+    const r = await dem('savoir', savoirs());
+    savoir.version++;
+    etat.niveau = { flops: r.flops, tiens: r.tiens, ecart: savoir.moi?.e.length ? savoir.moi.e.slice(-10).reduce((a, x) => a + x, 0) / Math.min(10, savoir.moi.e.length) : null };
+    peint();
+  }
+  let appareil = null;
+  try { appareil = localStorage.getItem('appareil'); if (!appareil) localStorage.setItem('appareil', appareil = crypto.randomUUID().slice(0, 8)); } catch { appareil = crypto.randomUUID().slice(0, 8); }
+
+  // ---------- questions ----------
+  let souvenirs = [];
+  /** Résout une situation décrite : d'abord une réponse rapide, puis le calcul complet. `suite` reçoit chaque étape. */
+  let poses = 0;
+  const filsQuestion = new Set();
+  async function question(q, texte, suite) {
+    const moi = ++poses, vieux = () => moi !== poses || etat.verrou;
+    for (const f of filsQuestion) f.ferme();
+    filsQuestion.clear();
+    await partant;
+    const s = await dem('situation', q);
+    if (vieux()) return;
+    const deja = await local('divers', 'readonly', (t) => t.get('q:' + s.cle));
+    const garde = async (r) => {
+      await range('divers', 'q:' + s.cle, r);
+      souvenirs = [{ cle: s.cle, q, texte, quand: Date.now() }, ...souvenirs.filter((x) => x.cle !== s.cle)];
+      for (const x of souvenirs.splice(200)) local('divers', 'readwrite', (t) => t.delete('q:' + x.cle));
+      range('divers', 'souvenirs', souvenirs);
+    };
+    if (vieux()) return;
+    suite({ s });
+    if (deja) { suite({ s, r: deja, souvenir: true }); await garde(deja); return; }
+    const structure = (await dem('reglages')).structure;
+    const resout = async (p, memoire) => {
+      const f = await filInstruit();
+      if (vieux()) { f.ferme(); return null; }
+      filsQuestion.add(f);
+      try { return await f.demande({ chemin: 'question', corps: { question: q, passe: p, memoire, structure } }); } finally {
+        filsQuestion.delete(f);
+        if (f.morte || p || f.mo > 150) f.ferme(); else libres.push(f);
+      }
+    };
+    etat.question = true; // sur téléphone, les mains en attente lui laissent la place
+    if (mobile) { const l = [...etat.actives.keys()]; arreteCalculs(); for (const main of l) dem('analyser', { main }).catch(() => {}); }
+    try {
+      let r = await resout(0, MEMOIRE);
+      if (!r || vieux()) return;
+      suite({ s, r, precis: 'encours' });
+      try {
+        const v = await resout(1, MEMOIRE);
+        if (!v || vieux()) return;
+        r = v;
+        apprend(r.lecon);
+        delete r.lecon;
+      } catch (e) {
+        if (!vieux()) suite({ s, r, precis: 'impossible' });
+        return;
+      }
+      suite({ s, r });
+      await garde(r);
+    } finally { if (moi === poses) { etat.question = false; planifie(); } }
+  }
+
   const relitAnalyses = () => parcourt('analyses', (_, v) => recoitAnalyses(v));
 
   // ---------- espace privé en ligne ----------
@@ -160,7 +250,7 @@
       }
       await part();
       const par = new Map();
-      for (const [id, x] of analyses) if (x.c === marque(x.t) && !(analysesEnLigne.get(id + x.c) >= x.p)) par.set(x.t, [...(par.get(x.t) || []), id]);
+      for (const [id, x] of analyses) if (x.p % 10 && x.c === marque(x.t) && !(analysesEnLigne.get(id + x.c) >= x.p)) par.set(x.t, [...(par.get(x.t) || []), id]);
       for (const [t, l] of par) for (const ids of tranches(l, 60)) {
         const v = [];
         for (const id of ids) { const a = analyses.get(id)?.a || (await local('analyses', 'readonly', (s) => s.get(id)))?.a; if (a) v.push(a); }
@@ -209,6 +299,7 @@
     delie();
     for (const t of ['textes', 'analyses', 'divers']) await local(t, 'readwrite', (s) => s.clear());
     await range('divers', 'efface', quand);
+    souvenirs = []; Object.assign(savoir, { moi: null, lecons: [] }); savoir.autres.clear(); await instruit();
     textes.clear(); analyses.clear(); orphelines.clear(); textesEnLigne.clear(); analysesEnLigne.clear(); etat.exemple = false;
     await dem('retire', '');
     for (const tournoi of Object.keys(reglages.corrections)) await dem('corrections', { tournoi, corrections: {} });
@@ -233,6 +324,15 @@
     const premier = await nuage.divers.doc('reglages').get().catch(() => null);
     if (premier?.exists) { await appliqueReglages(JSON.parse(premier.data().json)); range('divers', 'reglages', reglages); }
     nuage.divers.doc('efface').onSnapshot((s) => { if (!s.metadata.hasPendingWrites) enFile(() => voitEfface(s)); }, ko);
+    // Ce que les autres appareils ont appris, et Winamax ouvert sur l'ordinateur
+    for (const d of (await nuage.divers.get().catch(() => ({ docs: [] }))).docs) if (d.id.startsWith('savoir-') && d.id !== 'savoir-' + appareil) savoir.autres.set(d.id, d.data());
+    await instruit();
+    if (savoir.moi) envoieSavoir();
+    nuage.divers.doc('verrou').onSnapshot((s) => {
+      if (bureau) return;
+      ailleurs = s?.exists && s.data().quand || 0;
+      verrouAilleurs();
+    }, () => {});
     nuage.divers.doc('reglages').onSnapshot((s) => {
       if (!s.exists || s.metadata.hasPendingWrites) return;
       const j = s.data().json;
@@ -338,6 +438,17 @@
     pas(); route();
   }
   function delie() { clearInterval(tour); tour = null; vus = {}; if (etat.app && 'relie' in etat.app) Object.assign(etat.app, { relie: false, fichiers: 0, lu: 0 }); }
+  // L'app sur ordinateur prévient les autres appareils : le téléphone se ferme aussi pendant la partie
+  let ailleurs = 0, signale = 0, reveil = null;
+  function verrouAilleurs() {
+    clearTimeout(reveil);
+    const reste = ailleurs + 600000 - Date.now(), ouvert = reste > 0;
+    if (ouvert) reveil = setTimeout(verrouAilleurs, reste + 1000);
+    if (ouvert === etat.verrou) return;
+    etat.verrou = ouvert;
+    if (ouvert) arreteCalculs(); else planifie();
+    route();
+  }
   /** Jamais en même temps que Winamax : tout s'arrête tant que leur logiciel est ouvert. */
   async function surveille() {
     let ouvert = false;
@@ -346,6 +457,10 @@
       ouvert = /winamax/i.test(r.stdout);
       etat.app.aveugle = !r.stdout;
     } catch { etat.app.aveugle = true; }
+    if (nuage && (ouvert ? Date.now() - signale > 240000 : signale)) {
+      signale = ouvert ? Date.now() : 0;
+      nuage.divers.doc('verrou').set({ quand: signale }).catch(() => {});
+    }
     if (ouvert !== etat.verrou) {
       etat.verrou = ouvert;
       if (ouvert) arreteCalculs(); else { setTimeout(lit, 2000); planifie(); }
@@ -432,12 +547,12 @@
   let encore = false;
   async function planifie() {
     if (enCours) { encore = true; return; }
-    if (etat.pause || etat.verrou || !donnees) return;
+    if (etat.pause || etat.verrou || !donnees || etat.question && mobile) return;
     enCours = true;
     try {
       const sauf = [...etat.actives.keys()];
       while (etat.actives.size < FILS) {
-        const legere = [...etat.actives.values()].filter((x) => x.lourde).length >= LOURDES;
+        const legere = [...etat.actives.values()].filter((x) => x.lourde).length + (etat.question ? 1 : 0) >= LOURDES;
         const t = await dem('prochaine', [sauf, legere]);
         if (!t || etat.pause || etat.verrou) break;
         sauf.push(t.id);
@@ -451,7 +566,7 @@
     eveil(); peint();
     if (encore) { encore = false; planifie(); }
   }
-  async function compte() { const e = await dem('etat'); Object.assign(etat, { mains: e.mains, analysees: e.analysees, reste: e.reste }); }
+  async function compte() { const e = await dem('etat'); Object.assign(etat, { mains: e.mains, analysees: e.analysees, reste: e.reste, muettes: e.muettes }); }
   async function changeJours(n) {
     jours = n;
     range('divers', 'jours', n);
@@ -462,12 +577,14 @@
   async function calcule(t, moi) {
     let f = null;
     try {
-      f = libres.pop() || await fil();
+      f = await filInstruit();
+      if (moi.jetee) { f.ferme(); f = null; return; }
       moi.fil = f;
-      const a = await f.demande({ chemin: 'analyse', corps: { ...t, memoire: Math.round(MEMOIRE * (t.passe > 1 ? 1.5 : 1)) } });
+      const { analyse: a, lecon } = await f.demande({ chemin: 'analyse', corps: { ...t, memoire: Math.round(MEMOIRE * (t.passe > 1 ? 1.5 : 1)) } });
       if (await dem('generation') === t.generation && !moi.jetee) {
         await dem('restaure', [a]);
         etat.fini++;
+        apprend(lecon);
         if (!etat.exemple) {
           const c = marque(t.tournoi.id);
           range('analyses', a.main, { c, a });
@@ -480,12 +597,13 @@
         await dem('echec', [t.id, /memory|allocation|unreachable|out of bounds/i.test(e.message) ? 'pas assez de mémoire sur cet appareil. Réessaie depuis un ordinateur.' : e.message]);
       }
     }
-    etat.actives.delete(t.id);
+    if (etat.actives.get(t.id) === moi) etat.actives.delete(t.id);
     // la mémoire d'une instance ne se libère qu'en la fermant
     if (f) { if (f.morte || t.lourde || f.mo > 150 || etat.pause) f.ferme(); else libres.push(f); }
     planifie();
   }
   function arreteCalculs() {
+    if (etat.verrou) for (const f of filsQuestion) f.ferme();
     for (const [id, x] of etat.actives) { x.jetee = true; x.fil?.ferme(); etat.actives.delete(id); }
     if (donnees) dem('en_cours', null);
   }
@@ -509,7 +627,7 @@
       if (chemin === 'reglages' && corps) { jours = corps.jours_auto; range('divers', 'jours', jours); reglages.structure = corps.structure; range('divers', 'reglages', reglages); envoieReglages(); planifie(); }
       return r;
     },
-    importe, colle, pause, etat, relieWinamax, toutAnalyser: () => changeJours(36500),
+    question, souvenirs: () => souvenirs, importe, colle, pause, etat, relieWinamax, toutAnalyser: () => changeJours(36500),
     ouvreDossier: () => bureau?.shell.showItemInFolder(etat.app.chemin || RACINES[plateforme][0]).catch(() => {}),
     async exemple() {
       const e = await (await fetch('exemple.json')).json();
@@ -544,6 +662,9 @@
       await dem('reglages', { structure: (await dem('reglages')).structure, jours_auto: jours });
       const r = await local('divers', 'readonly', (s) => s.get('reglages'));
       if (r) await appliqueReglages(r);
+      savoir.moi = await local('divers', 'readonly', (s) => s.get('savoir')) || null;
+      souvenirs = await local('divers', 'readonly', (s) => s.get('souvenirs')) || [];
+      await instruit();
       const total = (await local('textes', 'readonly', (t) => t.count())) || 0;
       let lus = 0;
       await parcourt('textes', async (noms, vals) => {

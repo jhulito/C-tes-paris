@@ -54,6 +54,8 @@ pub struct Magasin {
     pub en_cours: Option<String>,
     /// Change à chaque correction : un calcul lancé avant est jeté
     pub generation: u64,
+    /// Donner d'abord une réponse rapide aux mains longues à résoudre
+    pub rapide: bool,
 }
 
 pub use crate::horloge::maintenant;
@@ -111,6 +113,7 @@ impl Magasin {
             echecs: Default::default(),
             en_cours: None,
             generation: 0,
+            rapide: false,
         }
     }
 
@@ -168,6 +171,7 @@ impl Magasin {
             echecs: Default::default(),
             en_cours: None,
             generation: 0,
+            rapide: false,
         };
         s.enregistre_reglages()?;
         for e in std::fs::read_dir(s.racine.join("analyses"))?.flatten() {
@@ -279,6 +283,9 @@ impl Magasin {
         while let Some((id, p)) = self.demandes.get(k).cloned() {
             let t = self.tournoi_de(&id);
             let lourde = t.as_ref().is_some_and(|t| t.mains.iter().any(|m| m.id == id && m.lourde()));
+            if self.rapide && !sauf.contains(&id) && !self.faite(&id, 0) && t.as_ref().is_some_and(|t| Self::analysable(t)) {
+                return Some((id, 0)); // la demande reste, pour le calcul complet
+            }
             if sauf.contains(&id) || legere && lourde {
                 k += 1; // pas maintenant, mais la demande reste
                 continue;
@@ -292,6 +299,13 @@ impl Magasin {
         let mut v: Vec<&Arc<Tournoi>> =
             self.tournois.values().filter(|t| Self::analysable(t) && t.mains[0].date >= seuil).collect();
         v.sort_by_key(|t| -t.mains[0].date);
+        if self.rapide {
+            for t in &v {
+                if let Some(m) = t.mains.iter().find(|m| !self.faite(&m.id, 0) && !sauf.contains(&m.id)) {
+                    return Some((m.id.clone(), 0));
+                }
+            }
+        }
         for t in &v {
             if let Some(m) = t.mains.iter().find(|m| !self.faite(&m.id, 1) && !sauf.contains(&m.id) && !(legere && m.lourde())) {
                 return Some((m.id.clone(), 1));
@@ -307,6 +321,12 @@ impl Magasin {
             }
         }
         None
+    }
+
+    /// Mains qui n'ont encore aucune réponse, même rapide, dans les tournois récents.
+    pub fn muettes(&self) -> usize {
+        let seuil = maintenant() - self.reglages.jours_auto * 86400;
+        self.tournois.values().filter(|t| Self::analysable(t) && t.mains[0].date >= seuil).flat_map(|t| &t.mains).filter(|m| !self.faite(&m.id, 0)).count()
     }
 
     /// Mains qu'on pourrait encore analyser : (toutes, dont celles des tournois récents).
@@ -588,6 +608,12 @@ mod tests {
         assert_eq!(m.prochaine_sauf(&[lourde.clone()], false), None);
         assert_eq!(m.prochaine_sauf(&[], false), Some((lourde, 1)));
         assert_eq!(m.reste().1, 0);
+        // avec une réponse rapide d'abord, la demande complète reste en file
+        m.rapide = true;
+        let lourde = t.mains.iter().find(|x| x.lourde()).unwrap().id.clone();
+        m.demandes.push_back((lourde.clone(), 1));
+        assert_eq!(m.prochaine_sauf(&[], true), Some((lourde.clone(), 0)));
+        assert_eq!(m.demandes.len(), 1);
         assert!(m.reste().0 > 0);
     }
 }

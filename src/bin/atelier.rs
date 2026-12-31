@@ -136,7 +136,7 @@ fn main() {
             let corr = Default::default();
             let cadre = t.cadre(&corr, Default::default());
             for m in &t.mains {
-                let o = labo_poker::analyse::Options { passe: 1, memoire_max: 6 << 30, economie: std::env::var("ECO").ok().map(|x| x.parse().unwrap()), stop: &|| false };
+                let o = labo_poker::analyse::Options { passe: 1, memoire_max: 6 << 30, economie: std::env::var("ECO").ok().map(|x| x.parse().unwrap()), ..labo_poker::analyse::Options::new(1, 0) };
                 match labo_poker::analyse::analyse(&t, m, &cadre, &corr, &o) {
                     Ok(x) => {
                         println!("== {} perte {:.2} bb en {} ms {:?} {:?}", x.main, x.perte, x.duree_ms, x.infos, x.alertes);
@@ -150,6 +150,122 @@ fn main() {
                     }
                     Err(e) => println!("== {} : {e}", m.id),
                 }
+            }
+        }
+        Some("vif") => {
+            use labo_poker::{analyse::*, winamax::*};
+            let n: usize = a[3].parse().unwrap();
+            let mut m = labo_poker::magasin::Magasin::memoire();
+            let v: Vec<(String, String)> = std::fs::read_dir(&a[2]).unwrap().flatten().map(|e| (e.file_name().to_string_lossy().into_owned(), decode(&std::fs::read(e.path()).unwrap()))).collect();
+            m.ajoute_textes(v, false);
+            let mut l = vec![];
+            for t in m.tournois.values() {
+                for x in &t.mains {
+                    let Some(i) = x.gestes.iter().position(|g| g.rue > Rue::Preflop && g.joueur == x.heros) else { continue };
+                    let hors = x.gestes.iter().filter(|g| g.rue == Rue::Preflop && g.coup == Coup::Fold).count();
+                    if x.gestes[i].rue != Rue::Flop || x.joueurs.len() - hors != 2 { continue }
+                    let agr = x.gestes[..i].iter().rev().find(|g| g.coup == Coup::Relance).map(|g| g.joueur);
+                    if x.gestes[i - 1].rue != Rue::Flop && agr != Some(x.heros) { continue }
+                    let mut x = x.clone();
+                    x.gestes.truncate(i + 1);
+                    x.plateau.truncate(3);
+                    l.push((t.clone(), x));
+                }
+            }
+            l.sort_by(|x, y| x.1.id.cmp(&y.1.id));
+            eprintln!("{} flops", l.len());
+            let pas = (l.len() / n).max(1);
+            let sortie = std::sync::Mutex::new(());
+            let instinct = std::env::var("INSTINCT").ok().map(|f| labo_poker::instinct::Savoir::lit(&std::fs::read(f).unwrap()).unwrap().poids());
+            let passe: u8 = a[4].parse().unwrap();
+            let eco: Option<u64> = a.get(5).map(|x| x.parse().unwrap()).filter(|&x| x > 0);
+            let (part, sur): (usize, usize) = (a.get(6).map_or(0, |x| x.parse().unwrap()), a.get(7).map_or(1, |x| x.parse().unwrap()));
+            for (_, (t, x)) in l.iter().step_by(pas).take(n).enumerate().filter(|(k, _)| k % sur == part) {
+                let c = Default::default();
+                let o = Options { economie: eco, instinct: instinct.as_ref(), ..Options::new(passe, 3 << 30) };
+                let t0 = std::time::Instant::now();
+                let r = analyse(t, x, &t.cadre(&c, Default::default()), &c, &o);
+                let _g = sortie.lock();
+                match r {
+                    Ok(r) => println!("{}", serde_json::json!({"s": t0.elapsed().as_secs_f64(), "d": r.decisions.iter().find(|d| d.rue > Rue::Preflop), "id": x.id})),
+                    Err(e) => println!("{}", serde_json::json!({"id": x.id, "e": e})),
+                }
+            }
+        }
+        // apprend <savoir.bin> <releve.csv...> : réunit les relevés de « ecole »
+        Some("apprend") => {
+            use labo_poker::instinct::*;
+            let mut flops: Vec<Vec<Exemple>> = vec![];
+            for f in &a[3..] {
+                let t = std::fs::read_to_string(f).unwrap();
+                let n = t.matches("#\n").count();
+                flops.extend(t.split("#\n").take(n).map(|b| {
+                    b.lines()
+                        .map(|l| {
+                            let v: Vec<f32> = l.split(',').map(|x| x.parse().unwrap()).collect();
+                            Exemple { x: Indices { e: v[0], h: v[1], c: v[2], position: v[3], s: v[4], agresseur: v[5], m: v[6], couleur: v[7], paire: v[8], suite: v[9] }, y: v[10], poids: v[11] }
+                        })
+                        .collect::<Vec<_>>()
+                }).filter(|v| !v.is_empty()));
+            }
+            // courbe d'apprentissage : l'erreur sur chaque flop est mesurée avant de l'apprendre
+            let mut s = Savoir::default();
+            let (mut p, mut e) = (s.poids(), vec![]);
+            for (k, f) in flops.iter().enumerate() {
+                let l = Savoir::lecon(f, &p);
+                e.push(l.erreurs);
+                s.ajoute(&l);
+                if k % 5 == 4 { p = s.poids() }
+            }
+            for c in e.chunks(e.len().div_ceil(8)) { print!("{:.1} % ", 100.0 * c.iter().sum::<f32>() / c.len() as f32) }
+            println!("({} flops)", flops.len());
+            std::fs::write(&a[2], s.octets()).unwrap();
+        }
+        // ecole <graine> <nombre> <releve.csv> : flops fictifs variés, pour apprendre
+        Some("ecole") => {
+            use labo_poker::{analyse::*, question::*};
+            let mut g: u64 = a[2].parse::<u64>().unwrap() * 7919 + 13;
+            let mut u = || {
+                g ^= g << 13;
+                g ^= g >> 7;
+                g ^= g << 17;
+                (g >> 11) as f64 / (1u64 << 53) as f64
+            };
+            let pos = positions(6);
+            let mut fait = 0;
+            while fait < a[3].parse::<usize>().unwrap() {
+                let bb = 10.0 * (8.0f64).powf(u());
+                let (p, q) = ((u() * 5.0) as usize, (u() * 6.0) as usize);
+                if p == q || (q != 5 && q < p) { continue }
+                let c = |qui: usize, coup: &str| Coupe { rue: "preflop".into(), qui: pos[qui].into(), coup: coup.into(), montant: None, unite: None };
+                let mut coups = vec![c(p, "relance"), c(q, "call")];
+                if u() < 0.2 { coups = vec![c(p, "relance"), c(q, "relance"), c(p, "call")] }
+                let mut paquet: Vec<u8> = (0..52).collect();
+                for i in 0..5 { let j = i + (u() * (52 - i) as f64) as usize; paquet.swap(i, j); }
+                let q = Question {
+                    heros: pos[q].into(),
+                    cartes: format!("{}{}", ecrire_carte(paquet[3]), ecrire_carte(paquet[4])),
+                    plateau: paquet[..3].iter().map(|x| ecrire_carte(*x)).collect(),
+                    tapis: pos.iter().map(|p| (p.to_string(), bb * (0.6 + 0.8 * u()))).collect(),
+                    moment: if u() < 0.6 { "jetons" } else { ["debut", "milieu", "bulle"][(u() * 3.0) as usize] }.into(),
+                    coups,
+                    ..Default::default()
+                };
+                let Ok(s) = construit(&q) else { continue };
+                let t0 = std::time::Instant::now();
+                let ecrit = |v: Vec<labo_poker::instinct::Exemple>| {
+                    use std::io::Write;
+                    let mut t = String::new();
+                    for x in v {
+                        let i = x.x;
+                        t += &format!("{:.4},{:.4},{:.4},{},{:.4},{},{:.4},{},{},{},{:.4},{:.6}\n", i.e, i.h, i.c, i.position, i.s, i.agresseur, i.m, i.couleur, i.paire, i.suite, x.y, x.poids);
+                    }
+                    std::fs::OpenOptions::new().append(true).create(true).open(&a[4]).unwrap().write_all((t + "#\n").as_bytes()).unwrap();
+                };
+                let o = Options { apprend: Some(&ecrit), ..Options::new(9, 1500 << 20) };
+                let r = analyse(&s.tournoi, &s.main, &s.tournoi.cadre(&s.corrections, Default::default()), &s.corrections, &o);
+                fait += 1;
+                println!("{} {bb:.0} bb {:?} {:.0} s", q.plateau.concat(), r.map(|r| r.alertes), t0.elapsed().as_secs_f64());
             }
         }
         // calibre <csv> [premier flop] [spr...]

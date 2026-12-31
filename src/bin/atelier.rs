@@ -51,7 +51,7 @@ fn main() {
                 s.resout(200);
                 let i = s.issue(&s.decisions()).unwrap();
                 let (btn, bbr) = (range_combos(&i.ranges[0].1), range_combos(&i.ranges[1].1));
-                for (f, n) in [("Ks7d2c", Finesse::Rapide), ("Ks7d2c", Finesse::Minimale), ("Ks7d2c", Finesse::Eclair)] {
+                for (f, n) in [("Ks7d2c", Finesse::Rapide), ("Ks7d2c", Finesse::Minimale), ("Ks7d2c", Finesse::Eclair), ("Ks7d2c", Finesse::Survol)] {
                     let p: Vec<u8> = (0..3).map(|k| lire_carte(&f[2 * k..2 * k + 2]).unwrap()).collect();
                     let d = Demande { plateau: &p, ranges: [&bbr, &btn], pot: 545, effectif: ((bb - 2.225) * 100.0) as i32, gains: None, ligne: &[], finesse: n, agresseur_oop: false };
                     let (mut j, _) = construit(&d).unwrap();
@@ -152,7 +152,8 @@ fn main() {
                 }
             }
         }
-        Some("calibre") => calibre(&a[2]),
+        // calibre <csv> [premier flop] [spr...]
+        Some("calibre") => calibre(&a[2], a.get(3).map_or(0, |x| x.parse().unwrap()), &a.get(4..).unwrap_or(&[]).iter().map(|x| x.parse().unwrap()).collect::<Vec<f64>>()),
         Some("ranges") => {
             let c = ranges();
             std::fs::write("data/ranges.json", serde_json::to_string(&c).unwrap()).unwrap();
@@ -164,7 +165,8 @@ fn main() {
 
 /// Résout des flops types et mesure, classe par classe, l'écart entre la part du pot obtenue et
 /// l'équité brute. Une ligne CSV par (contexte, profondeur, flop, joueur, classe).
-fn calibre(sortie: &str) {
+fn calibre(sortie: &str, premier: usize, sprs: &[f64]) {
+    let sprs = if sprs.is_empty() { &[1.0, 2.5, 5.0, 10.0][..] } else { sprs };
     use labo_poker::postflop::*;
     use std::io::Write;
     let flops = [
@@ -176,8 +178,8 @@ fn calibre(sortie: &str) {
     let sb_bb = |x: f64| vec![Act::Fold, Act::Fold, Act::Fold, Act::Fold, Act::Raise(x), Act::Call(x)];
     let mut f = std::fs::File::create(sortie).unwrap();
     writeln!(f, "ctx,spr,flop,oop,agresseur,classe,eq_pre,eq_flop,part,poids,tapis").unwrap();
-    for (nf, flop) in flops.iter().enumerate() {
-        for spr in [1.0, 2.5, 5.0, 10.0f64] {
+    for (nf, flop) in flops.iter().enumerate().skip(premier) {
+        for &spr in sprs {
             for (nom, agr_oop) in [("btn_bb", false), ("hj_btn", true), ("sb_bb", true)] {
                 // chaque contexte voit un flop sur deux à grande profondeur (coût)
                 if spr > 6.0 && nf % 2 == 1 {
@@ -208,7 +210,7 @@ fn calibre(sortie: &str) {
                 };
                 let t = std::time::Instant::now();
                 let (mut j, _) = construit(&d).unwrap();
-                let e = resout(&mut j, 0.02, 80, 6 << 30, std::time::Duration::from_secs(600), &|| false, |_| {}).unwrap();
+                let e = resout(&mut j, 0.02, 60, 6 << 30, std::time::Duration::from_secs(600), &|| false, |_| {}).unwrap();
                 let tapis = freq_tapis(&mut j, 200, nf as u64);
                 j.back_to_root();
                 j.cache_normalized_weights();

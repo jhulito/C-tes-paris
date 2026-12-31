@@ -26,7 +26,7 @@ Pour chaque main, le calcul tient compte de la position, du tapis de chacun, de 
 
 ## Comment c'est calculé
 
-- **Préflop** : un solver (Discounted CFR) résout chaque spot avec les vrais tapis. La valeur de « voir un flop » vient d'un modèle ajusté sur 84 flops résolus avec le solver postflop.
+- **Préflop** : un solver (Discounted CFR) résout chaque spot avec les vrais tapis. La valeur de « voir un flop » vient d'un modèle ajusté sur 84 solutions du solver postflop. Sur 12 solutions de flops qu'il n'avait pas vus, son erreur type est de 0,095 pot par main, contre 0,149 avec l'équité brute.
 - **Postflop en tête-à-tête** : [postflop-solver](https://github.com/b-inary/postflop-solver), modifié pour que les gains intègrent primes et ICM. Chaque rue est résolue à partir des ranges préflop. Si l'adversaire joue un coup que la théorie ne joue jamais, on lui attribue une range plausible et on résout de nouveau.
 - **ICM** : Malmuth-Harville, exact même à plusieurs milliers de joueurs.
 - **Space KO** : la prime tirée au sort vaut en moyenne la valeur du token. C'est donc cette valeur qui sert, avec la moitié gagnée tout de suite et l'autre ajoutée à ta tête.
@@ -34,6 +34,7 @@ Pour chaque main, le calcul tient compte de la position, du tapis de chacun, de 
 ## Limites à connaître
 
 - **Pots à 3 joueurs ou plus après le flop** : estimation (équité et cote), pas une solution. L'écran le signale.
+- **Temps de calcul** : quelques secondes pour une main jouée préflop, 5 à 60 s par rue postflop selon le PC et la profondeur. Un tournoi se traite en tâche de fond en 15 à 40 minutes.
 - **Tailles de mise** : le solver en propose quelques-unes par rue, pas toutes.
 - **Paliers de gains** : l'historique ne les contient pas, ils sont estimés. Par défaut 15 % de payés et un gain minimal de 1,5 × la part prix. À corriger dans Réglages.
 - **Joueurs restants** : l'historique ne les donne pas non plus. Ils sont estimés entre le départ et ta place finale. Si tu les connais à un moment donné, touche « Corriger » sur la page d’une main.

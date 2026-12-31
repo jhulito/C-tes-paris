@@ -145,9 +145,9 @@ fn juge(perte: f32, freq: f32, pot: f32, bruit: f32) -> Verdict {
         Verdict::Parfait
     } else if r <= 0.015 {
         Verdict::Correct
-    } else if r <= 0.05 {
+    } else if r <= 0.05 || perte < 0.15 {
         Verdict::Imprecision
-    } else if r <= 0.12 {
+    } else if r <= 0.12 || perte < 0.5 {
         Verdict::Erreur
     } else {
         Verdict::GrosseErreur
@@ -694,8 +694,8 @@ fn rue_a_deux(
     // (arbre, précision visée, itérations, mémoire souhaitée en Mo) : on prend le premier arbre
     // qui tient dans la mémoire souhaitée, le dernier sinon. Le temps de calcul suit la mémoire.
     let etapes: &[(Finesse, f32, u32, u64)] = match (rue, o.passe) {
-        (Rue::Flop, 1) => &[(Finesse::Rapide, 0.02, 100, 500), (Finesse::Minimale, 0.02, 100, 700), (Finesse::Eclair, 0.02, 100, 0)],
-        (Rue::Flop, _) => &[(Finesse::Normale, 0.004, 400, 4000), (Finesse::Rapide, 0.005, 400, 4000), (Finesse::Minimale, 0.008, 300, 0)],
+        (Rue::Flop, 1) => &[(Finesse::Rapide, 0.02, 100, 500), (Finesse::Minimale, 0.02, 100, 700), (Finesse::Eclair, 0.02, 100, 1100), (Finesse::Survol, 0.02, 100, 0)],
+        (Rue::Flop, _) => &[(Finesse::Normale, 0.004, 400, 4000), (Finesse::Rapide, 0.005, 400, 4000), (Finesse::Minimale, 0.008, 300, 5000), (Finesse::Eclair, 0.008, 300, 6000), (Finesse::Survol, 0.01, 300, 0)],
         (_, 1) => &[(Finesse::Normale, 0.005, 200, 2000), (Finesse::Rapide, 0.01, 200, 0)],
         _ => &[(Finesse::Normale, 0.0025, 600, 4000), (Finesse::Rapide, 0.005, 300, 0)],
     };
@@ -719,7 +719,8 @@ fn rue_a_deux(
                 agresseur_oop: agresseur == Some(j[0]) || agresseur.is_none(),
             };
             let (mut jeu, traduite) = construit(&d)?;
-            if jeu.memory_usage().0 > souhait << 20 && n_etape + 1 < etapes.len() {
+            let (brut, compresse) = jeu.memory_usage();
+            if (brut > souhait << 20 || compresse > o.memoire_max) && n_etape + 1 < etapes.len() {
                 continue;
             }
             let depart = std::time::Instant::now();

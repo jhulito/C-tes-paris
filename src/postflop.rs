@@ -9,6 +9,8 @@ pub const UNITE: f64 = 100.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
 pub enum Finesse {
+    /// Pots limpés très profonds : comme `Eclair`, relances au flop seulement sur la ligne jouée
+    Survol,
     /// Tapis très profonds : une taille par rue, pas de relance après le flop
     Eclair,
     Minimale,
@@ -51,9 +53,10 @@ fn tailles(d: &Demande) -> [[BetSizeOptions; 2]; 3] {
     // Au flop, le joueur hors de position checke à l'agresseur (quasi toujours vrai en théorie) :
     // on ne lui ouvre une mise que s'il est lui-même l'agresseur, ou s'il a réellement misé.
     let mini = d.finesse == Finesse::Minimale;
-    let eclair = d.finesse == Finesse::Eclair && depart == 3;
-    let flop_ip = if fin { o("33%, 75%", "60%") } else { o("50%", "60%") };
-    let flop_oop = if d.agresseur_oop { flop_ip.clone() } else { o("", "60%") };
+    let eclair = d.finesse <= Finesse::Eclair && depart == 3;
+    let survol = d.finesse == Finesse::Survol && depart == 3;
+    let flop_ip = if fin { o("33%, 75%", "60%") } else { o("50%", if survol { "" } else { "60%" }) };
+    let flop_oop = if d.agresseur_oop { flop_ip.clone() } else { o("", if survol { "" } else { "60%" }) };
     let turn = match (depart, fin) {
         _ if eclair => o("66%", ""),
         (4, true) => o("33%, 75%, 125%", "60%"),
@@ -117,6 +120,17 @@ fn insere_ligne(arbre: &mut ActionTree, d: &Demande) -> Result<Vec<Action>, Stri
         // Les cartes sont implicites dans l'arbre d'actions
         if arbre.is_chance_node() {
             arbre.play(Action::Chance(0))?;
+        }
+        if d.finesse == Finesse::Survol && arbre.available_actions().contains(&Action::Fold) {
+            // relance de 60 % du pot, comme dans les autres arbres
+            let mises = arbre.total_bet_amount();
+            let (haut, bas) = (mises[0].max(mises[1]), mises[0].min(mises[1]));
+            let x = haut + (0.6 * (d.pot + 2 * haut) as f64) as i32;
+            if haut > bas && x < d.effectif * 2 / 3 {
+                let _ = arbre.add_action(Action::Raise(x));
+            } else if haut < d.effectif {
+                let _ = arbre.add_action(Action::AllIn(d.effectif));
+            }
         }
         let dispo = arbre.available_actions().to_vec();
         let montant = |x: &Action| match x {
